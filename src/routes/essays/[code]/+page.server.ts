@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { addressOf } from '#lib/server/address.ts';
 import { db, schema } from '#lib/server/db/index.ts';
 import { formatDate, sceneColor } from '#lib/server/desk.ts';
-import { articleHtml, plain } from '#lib/server/markdown.ts';
+import { articleHtml, essayTitle } from '#lib/server/markdown.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params, locals }) => {
@@ -15,7 +15,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
 		error(404, '桌上沒有這張便利貼');
 	}
 	return {
-		excerpt: plain(e.body, 24),
+		excerpt: essayTitle(e.body),
 		date: formatDate(e.publishedAt),
 		html: articleHtml(e.body),
 		isDemo: e.isDemo,

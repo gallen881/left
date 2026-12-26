@@ -53,3 +53,20 @@ export function plain(md: string, max = 60): string {
 	const start = [...text.slice(0, max * 2 + 2)]; // Whole characters: an emoji is two units long and must not be cut in half
 	return start.length > max ? `${start.slice(0, max).join('')}…` : text;
 }
+
+/** The same text always gives the same result, and the front page needs it for every note on every visit: keep what was worked out before. */
+export function remember<T>(work: (md: string) => T, most = 1000): (md: string) => T {
+	const known = new Map<string, T>();
+	return (md) => {
+		let result = known.get(md);
+		if (result === undefined) {
+			result = work(md);
+			if (known.size >= most) known.delete(known.keys().next().value!);
+			known.set(md, result);
+		}
+		return result;
+	};
+}
+
+/** Essays have no title of their own; in lists they go by how they begin. */
+export const essayTitle = remember((md) => plain(md, 24));

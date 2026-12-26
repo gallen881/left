@@ -5,7 +5,7 @@ import { addToDesk, takeAway, type Item } from '#lib/desk/layout.ts';
 import { lightOf, TIMES, type Light, type LightChoice } from '#lib/desk/light.ts';
 import { isColor, paint } from '#lib/desk/looks.ts';
 import { DATA_DIR, db, schema } from './db';
-import { plain } from './markdown';
+import { essayTitle } from './markdown';
 
 export type ContentType = 'article' | 'essay' | 'album';
 export interface Ref {
@@ -91,7 +91,7 @@ export function catalog(scene: Scene) {
 	};
 	return [
 		...db.select().from(schema.articles).all().map((a) => entry('article', a.title, a)),
-		...db.select().from(schema.essays).all().map((e) => entry('essay', plain(e.body, 24), e)),
+		...db.select().from(schema.essays).all().map((e) => entry('essay', essayTitle(e.body), e)),
 		...db.select().from(schema.albums).all().map((a) => entry('album', a.title, a))
 	];
 }

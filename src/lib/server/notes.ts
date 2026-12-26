@@ -70,16 +70,28 @@ async function readPhoto(v: FormDataEntryValue | null) {
 
 const topOfStack = () => (db.select({ n: max(notes.stack) }).from(notes).get()?.n ?? 0) + 1;
 
+// About thirty notes fit on the cork side by side, and the front page carries them all. So it gets the hundred on top;
+// what lies further down is covered anyway, and appears again when the owner tears up what is above it.
+const SHEETS = 100;
+// A doodle is usually 2 KB, but can be 28. When they are too much together, the largest are left out: nobody can push the drawings of others away with a few huge ones
+const INK = 400_000;
+
+const ink = (n: typeof notes.$inferSelect) => (n.kind === 'doodle' ? ((n.payload?.paths ?? []) as string[]).reduce((sum, path) => sum + path.length + 3, 0) : 0);
+
+/** The notes that can be seen, from the bottom of the pile to the top. */
+export function notesOnBoard() {
+	const rows = db.select().from(notes).where(eq(notes.hidden, false)).orderBy(desc(notes.stack), desc(notes.id)).limit(SHEETS).all().reverse();
+	const sizes = new Map(rows.map((n) => [n.id, ink(n)]));
+	let left = INK;
+	const fits = new Set([...sizes].sort(([, a], [, b]) => a - b).flatMap(([id, size]) => ((left -= size) >= 0 ? [id] : [])));
+	return rows.filter((n) => fits.has(n.id));
+}
+
 function spotFor(kind: NoteKind, body: string) {
-	const taken = db
-		.select()
-		.from(notes)
-		.where(eq(notes.hidden, false))
-		.all()
-		.map((n) => {
-			const [w, h] = roughSize(n.kind, length(plain(n.body, LIMIT.text)));
-			return { x: n.x, y: n.y, w, h };
-		});
+	const taken = notesOnBoard().map((n) => {
+		const [w, h] = roughSize(n.kind, length(plain(n.body, LIMIT.text)));
+		return { x: n.x, y: n.y, w, h };
+	});
 	const [x, y] = openSpot(BOARD, roughSize(kind, length(body)), taken);
 	return { x, y, stack: topOfStack() };
 }
@@ -167,9 +179,9 @@ export function moveNote(id: number, x: unknown, y: unknown, address: string, ow
 	return {};
 }
 
-/** What visitors moved recently: go back in time until there is a gap of more than ten minutes. */
+/** What visitors moved recently: go back in time until there is a gap of more than ten minutes, or for 2,000 moves. */
 function lastShuffle() {
-	const rows = db.select().from(noteMoves).orderBy(desc(noteMoves.movedAt), desc(noteMoves.id)).all();
+	const rows = db.select().from(noteMoves).orderBy(desc(noteMoves.movedAt), desc(noteMoves.id)).limit(2000).all();
 	const end = rows.findIndex((r, i) => i > 0 && +rows[i - 1].movedAt - +r.movedAt > 10 * MINUTE);
 	return end < 0 ? rows : rows.slice(0, end);
 }

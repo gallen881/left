@@ -4,8 +4,8 @@ import { asc, count, desc, eq, type SQL } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { addressOf } from './address';
 import { db, schema, DATA_DIR } from './db';
-import { noteHtml, plain, articleHtml } from './markdown';
-import { shuffledNotes, waitingPhotos } from './notes';
+import { articleHtml, essayTitle, noteHtml, plain, remember } from './markdown';
+import { notesOnBoard, shuffledNotes, waitingPhotos } from './notes';
 import { photographedScene, photoStatus } from './photo';
 import { catalog, readScene, sameRef, toItem, trinkets, type ContentType, type Ref, type Scene } from './scene';
 import { smallOf } from '#lib/photos.ts';
@@ -105,7 +105,7 @@ function resolve({ id, ref, kind }: ManifestObject, m: Manifest): Content | null
 		for (const a of db.select().from(schema.articles).orderBy(desc(schema.articles.publishedAt)).all().filter(away('article')))
 			items.push({ kind: 'article', title: a.title, date: formatDate(a.publishedAt), href: addressOf('article', a), isDemo: a.isDemo });
 		for (const e of db.select().from(schema.essays).orderBy(desc(schema.essays.publishedAt)).all().filter(away('essay')))
-			items.push({ kind: 'essay', title: plain(e.body, 24), date: formatDate(e.publishedAt), href: addressOf('essay', e), isDemo: e.isDemo });
+			items.push({ kind: 'essay', title: essayTitle(e.body), date: formatDate(e.publishedAt), href: addressOf('essay', e), isDemo: e.isDemo });
 		for (const a of db.select().from(schema.albums).orderBy(desc(schema.albums.publishedAt)).all().filter(away('album')))
 			items.push({ kind: 'album', title: a.title, date: formatDate(a.publishedAt), href: addressOf('album', a), isDemo: a.isDemo });
 		return { type: 'drawer', items };
@@ -169,28 +169,23 @@ function label(c: Content): string {
 	}
 }
 
+const noteWords = remember((md) => ({ html: noteHtml(md), excerpt: plain(md, 40) }));
+
 export function boardNotes(): Note[] {
-	return db
-		.select()
-		.from(schema.notes)
-		.where(eq(schema.notes.hidden, false))
-		.orderBy(asc(schema.notes.stack), asc(schema.notes.id))
-		.all()
-		.map((n) => ({
-			id: n.id,
-			kind: n.kind,
-			html: noteHtml(n.body),
-			excerpt: plain(n.body, 40),
-			payload: n.payload ?? null,
-			color: n.color,
-			x: n.x,
-			y: n.y,
-			rotation: n.rotation,
-			authorName: n.authorName,
-			isOwner: n.authorId !== null,
-			date: formatDate(n.createdAt),
-			isDemo: n.isDemo
-		}));
+	return notesOnBoard().map((n) => ({
+		id: n.id,
+		kind: n.kind,
+		...noteWords(n.body),
+		payload: n.payload ?? null,
+		color: n.color,
+		x: n.x,
+		y: n.y,
+		rotation: n.rotation,
+		authorName: n.authorName,
+		isOwner: n.authorId !== null,
+		date: formatDate(n.createdAt),
+		isDemo: n.isDemo
+	}));
 }
 
 /** What the owner also gets while the drawer is open: the open drawer, the tools, and a desk whose things can be moved. */
