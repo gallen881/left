@@ -162,7 +162,7 @@ function label(c: Content): string {
 		case 'envelope':
 			return c.count ? `信封・${c.count} 張相片等你看` : '信封・沒有新的相片';
 		case 'tool':
-			return { write: '紙筆・寫東西、做相簿', tape: '膠帶・移動東西', decor: '擺飾盒・拿出來擺、收回去', paint: '油漆・換顏色和材質', light: '燈泡・換光線', lock: '鎖・把抽屜鎖起來' }[c.tool];
+			return { write: '紙筆・寫東西、做相簿', tape: '膠帶・移動東西', decor: '擺飾盒・拿出來擺、收回去', paint: '油漆・換顏色和材質', light: '燈泡・換光線', usb: '隨身碟・文章存成 .md', lock: '鎖・把抽屜鎖起來' }[c.tool];
 		default:
 			return '';
 	}

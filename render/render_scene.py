@@ -862,6 +862,19 @@ def tool_decor():
     return parts + [gold]
 
 
+def tool_usb():
+    """A memory stick with a cord through its end: the articles, to take away."""
+    shell = material({"color": "#cf6f5e", "material": "paint"}, seed=903)
+    plug = material({"color": "#dfe2e6", "material": "paint"}, seed=905)  # painted: bare metal would only mirror the dark drawer
+    cord = material({"color": "#efe7d6", "material": "paper"}, seed=904)
+    parts = [box((-1.2, 0, 1.1), (6.6, 3.9, 2.0), shell, bevel=0.6),
+             box((-1.0, 0, 2.12), (3.4, 2.3, 0.06), WHITE_CARD, bevel=0.02),
+             box((3.5, 0, 1.1), (3.4, 2.9, 1.3), plug, bevel=0.1)]
+    parts += [box((3.9, side * 0.7, 1.75), (1.1, 0.75, 0.06), DARK, bevel=0) for side in (-1, 1)]
+    parts += [ring((-4.7, 0, 1.1), 0.75, 0.2, STEEL), ring((-6.6, 0.5, 0.3), 1.7, 0.2, cord, rot=(0, 5, 0))]
+    return parts
+
+
 # two rows: what lies flat in front, what stands up behind it
 front = 24 - Q
 join(tool_write(), "tool-write", (-40.4, front + 0.6, TRAY), 14)
@@ -871,7 +884,8 @@ join(tool_decor(), "tool-decor", (-22.4, front - 4.6, TRAY), -4)
 join(tool_paint(), "tool-paint", (-29.4, front - 4.4, TRAY), 0)
 join(tool_light(), "tool-light", (-14.8, front + 9.4, TRAY), -24)
 lying = join(padlock(True), "tool-lock", (-9.3, front + 5.2, TRAY), -10)
-OPEN = ["tools-open", "tool-write", "tool-tape", "tool-paint", "tool-light", "tool-decor", "envelope", "tool-lock"]
+join(tool_usb(), "tool-usb", (-36.0, front + 13.6, TRAY), 8)
+OPEN = ["tools-open", "tool-write", "tool-tape", "tool-paint", "tool-light", "tool-decor", "envelope", "tool-usb", "tool-lock"]
 STATES = {"desk": ["tools"], "board": ["tools"], "tools": OPEN}
 STATES["bare"] = STATES["tools"]
 STATES["tall"], STATES["tall-tools"] = STATES["desk"], STATES["tools"]

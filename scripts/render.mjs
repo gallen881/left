@@ -31,9 +31,9 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(ROOT, 'data'));
 const RENDERS = path.join(DATA_DIR, 'renders');
 const KEEP_VERSIONS = 3;
 /** How each photo is made. Add one when the code in render_scene.py that affects it changes, so old photos are not reused. */
-const LOOK = { desk: 1, tools: 4, board: 1, bare: 1, unhung: 1, proof: 2 };
+const LOOK = { desk: 1, tools: 5, board: 1, bare: 1, unhung: 1, proof: 3 };
 // The same desk for phones held upright
-Object.assign(LOOK, { tall: 1, 'tall-tools': 1 });
+Object.assign(LOOK, { tall: 1, 'tall-tools': 2 });
 const FILES = { desk: ['desk.avif', 'desk.webp', 'desk-soft.webp'], tools: ['tools.avif', 'tools.webp'], board: ['board.avif', 'board.webp', 'light-board.png'], bare: ['bare.avif', 'bare.webp'], unhung: ['unhung.avif', 'unhung.webp'], proof: ['proof-light.webp', 'proof-share.webp', 'proof-parts.png', 'proof-grain.webp', 'proof-film.png'] };
 for (const name of ['tall', 'tall-tools']) FILES[name] = [`${name}.avif`, `${name}.webp`];
 
