@@ -31,7 +31,7 @@
 	let { data, form }: PageProps = $props();
 
 	// svelte-ignore state_referenced_locally
-	const start: Draft = form ?? data.was ?? BLANK;
+	const start: Draft = (form?.type ? form : data.was) ?? BLANK;
 	const blank = $derived<Draft>(data.was ?? BLANK);
 	let type = $state(start.type);
 	let title = $state(start.title);
@@ -169,6 +169,7 @@
 	<form
 		class={['sheet', type, tear]}
 		method="POST"
+		enctype="multipart/form-data"
 		bind:this={sheet}
 		oninput={() => (edited = true)}
 		onpaste={take}

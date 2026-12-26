@@ -32,8 +32,12 @@ function readPhotos(v: FormDataEntryValue | null): AlbumPhoto[] {
 	}
 }
 
+const TOO_LONG = { message: '寫得太長了，一次存不下。請分成兩篇。' };
+
+/** What is on the sheet. Null when it is more than the server takes at once: 512 KB, some 170,000 Chinese characters. */
 async function read(request: Request) {
-	const form = await request.formData();
+	const form = await request.formData().catch(() => null);
+	if (!form) return null;
 	const text = (name: string) => String(form.get(name) ?? '').replace(/\r\n/g, '\n').trim();
 	const type = (['essay', 'album'] as const).find((t) => t === text('type')) ?? 'article';
 	return { type: type as ContentType, title: text('title'), summary: text('summary'), body: text('body'), photos: readPhotos(form.get('photos')), place: text('place') === 'desk' };
@@ -59,12 +63,14 @@ export const actions: Actions = {
 	preview: async ({ request, locals }) => {
 		requireAdmin(locals);
 		const draft = await read(request);
+		if (!draft) return fail(413, TOO_LONG);
 		return { ...draft, html: articleHtml(draft.body) };
 	},
 	save: async ({ request, params, locals }) => {
 		requireAdmin(locals);
 		const was = find(params.piece);
 		const draft = await read(request);
+		if (!draft) return fail(413, TOO_LONG);
 		const type = was?.type ?? draft.type;
 		const { title, body } = draft;
 		if (type === 'album') {
