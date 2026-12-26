@@ -297,6 +297,9 @@
 		if (view !== 'desk' || moving || stepping || busy || e.pointerType === 'touch') return;
 		const o = objectAt(...toPhoto(e.clientX, e.clientY));
 		hovered = o && o.content.type !== 'decor' ? o.id : null; // Decorations are only for looks and do not react to the pointer
+		// After closing something the focus is back on it. Once the mouse really moves, what it points at counts, not what was open.
+		// (The browser also reports moves of its own when the page changes under a resting mouse; those have no distance)
+		if (e.movementX || e.movementY) focused = null;
 	}
 
 	function onclick(e: MouseEvent) {
@@ -718,6 +721,7 @@
 
 	function onkeydown(e: KeyboardEvent) {
 		touching = false;
+		hovered = null; // From here on the focus shows where one is, not a mouse left lying somewhere
 		if (e.key !== 'Escape') return;
 		if (opened) closePreview();
 		else if (writing) stopWriting();
