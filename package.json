@@ -17,7 +17,7 @@
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-		"start": "node build",
+		"start": "node server.mjs",
 		"db:migrate": "node scripts/migrate.mjs",
 		"db:seed": "node scripts/seed-demo.mjs",
 		"user:admin": "node scripts/admin-user.mjs",

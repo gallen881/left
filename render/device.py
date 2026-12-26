@@ -100,5 +100,19 @@ def choose(wanted="auto", prefs=None, test=test_photo):
     return "CPU"
 
 
-if __name__ == "__main__":  # npm run render:device: which processor would take the photos?
+def test_outlines():
+    """The outlines of the things on the desk are drawn with OpenGL, which a server without a screen may lack (Mesa has it in software).
+    Blender does not survive that, so nothing after this runs."""
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.render.resolution_x = scene.render.resolution_y = 16
+    if not scene.camera:
+        scene.camera = bpy.data.objects.new("outline-test", bpy.data.cameras.new("outline-test"))
+        scene.collection.objects.link(scene.camera)
+    bpy.ops.render.render()
+
+
+if __name__ == "__main__":  # npm run render:device: which processor would take the photos, and does the rest work too?
     choose(os.environ.get("RENDER_DEVICE") or "auto")
+    test_outlines()
+    say("ready")
