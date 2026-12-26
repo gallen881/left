@@ -68,9 +68,10 @@ const COVERS = ['#7b8c78', '#b0634a', '#3f5468', '#c8b38c', '#7d6a86', '#4f7672'
 const PAPERS = ['#f1e3a8', '#cfe3d6', '#f2cfc4', '#cfdcec'];
 
 /** Gives a piece that was never on the desk the form of a book, a sticky note or an album. */
-function draw(type: ContentType, row: { id: number; body?: string }): SceneObject {
+function draw(type: ContentType, row: { id: number; code: string; body?: string }): SceneObject {
 	const n = row.id;
-	const base = { id: `${type}-${n}`, ref: { type, id: n }, pos: [0, 0] as [number, number], rot: ((n * 37) % 21) - 10 };
+	// Visitors can see this name in the page, so it is the code and not the number, as in the address
+	const base = { id: `${type}-${row.code}`, ref: { type, id: n }, pos: [0, 0] as [number, number], rot: ((n * 37) % 21) - 10 };
 	if (type === 'essay') return { ...base, kind: 'sticky', size: [7.6, 7.6], paper: { color: PAPERS[n % PAPERS.length] } };
 	if (type === 'album') return { ...base, kind: 'album', size: [28, 22, 4.4], cover: { color: '#5a4a3f', material: 'linen' }, label: '#efe7d6' };
 	// The longer the article, the thicker the book
@@ -85,7 +86,7 @@ function draw(type: ContentType, row: { id: number; body?: string }): SceneObjec
 
 /** The looks of all content: on the desk, put away in the drawer, or never on the desk yet. */
 export function catalog(scene: Scene) {
-	const entry = (type: ContentType, title: string, row: { id: number; slug?: string; body?: string }) => {
+	const entry = (type: ContentType, title: string, row: { id: number; code: string; slug?: string; body?: string }) => {
 		const placed = scene.objects.find((o) => sameRef(o.ref, type, row));
 		return { type, id: row.id, title, placed: !!placed, object: placed ?? scene.stored?.find((o) => sameRef(o.ref, type, row)) ?? draw(type, row) };
 	};
@@ -148,7 +149,7 @@ export function redecorate({ looks, light }: { looks?: unknown; light?: unknown 
 /** The kinds for which the desk has no room left. */
 export function deskIsFullFor(): ContentType[] {
 	const items = readScene().objects.map(toItem);
-	return (['article', 'essay', 'album'] as const).filter((type) => !addToDesk(items, toItem(draw(type, { id: 0 }))));
+	return (['article', 'essay', 'album'] as const).filter((type) => !addToDesk(items, toItem(draw(type, { id: 0, code: '' }))));
 }
 
 /** Puts a newly written piece on the desk. If there is really no room it stays in the drawer, and this returns false. */

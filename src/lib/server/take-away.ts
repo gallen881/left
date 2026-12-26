@@ -19,7 +19,8 @@ export const isoDate = (d: Date) => dateFmt.format(d);
 /** The title as a file name every system accepts: Windows is the strictest. Titles that end up the same get a number. */
 function fileName(a: Article, taken: Set<string>): string {
 	const clean = a.title.normalize('NFC').replace(/[\\/:*?"<>|\p{Cc}]+/gu, '-').replace(/^[\s.-]+|[\s.-]+$/g, '');
-	const base = [...clean].slice(0, 60).join('').trim() || `article-${a.id}`;
+	const short = [...clean].slice(0, 60).join('').trim() || `article-${a.id}`;
+	const base = /^(con|prn|aux|nul|(com|lpt)\d)$/i.test(short) ? `${short}_` : short; // Windows keeps these names for itself
 	for (let n = 1; ; n++) {
 		const name = n === 1 ? base : `${base} ${n}`;
 		if (taken.has(name.toLowerCase())) continue;

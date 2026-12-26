@@ -7,6 +7,10 @@ if (follow) process.env.PROTOCOL_HEADER = 'x-forwarded-proto';
 
 const { server } = await import('./build/index.js');
 
+// Nothing sent here is larger than half a megabyte, so two minutes are enough even on a slow line. Left alone, Node.js
+// waits five minutes, and requests that never end pile up in memory
+server.requestTimeout = 120_000;
+
 if (follow) {
 	server.prependListener('request', ({ headers }) => {
 		// Several proxies in a row make a list; the first one is what the visitor used

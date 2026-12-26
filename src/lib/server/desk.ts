@@ -66,10 +66,14 @@ export function currentRender(): Manifest | null {
 		return null;
 	}
 	if (cached?.mtime === mtime) return cached.manifest;
-	const { version } = JSON.parse(readFileSync(pointer, 'utf8'));
-	const manifest = JSON.parse(readFileSync(path.join(RENDERS, version, 'manifest.json'), 'utf8')) as Manifest;
-	cached = { mtime, manifest };
-	return manifest;
+	try {
+		const { version } = JSON.parse(readFileSync(pointer, 'utf8'));
+		const manifest = JSON.parse(readFileSync(path.join(RENDERS, version, 'manifest.json'), 'utf8')) as Manifest;
+		cached = { mtime, manifest };
+	} catch (e) {
+		console.error('The photo of the desk cannot be read:', e); // Pages can do without it
+	}
+	return cached?.manifest ?? null;
 }
 
 /** The blurred desk behind the reading pages; null when nothing was rendered yet, and the page then uses only the wall colour. */
