@@ -4,6 +4,7 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import '#lib/assets/article-hand/article-hand.css';
 	import BackTag from '#lib/BackTag.svelte';
 	import Backdrop from '#lib/Backdrop.svelte';
 	import PhotoTray, { printOf, type Print } from '#lib/desk/PhotoTray.svelte';
@@ -243,7 +244,7 @@
 		</div>
 
 		{#if html !== null}
-			<div class={['proof', type]}>
+			<div class={['proof', { 'article-hand': type === 'article' }]}>
 				{#if type === 'article'}<h2>{title || '書名'}</h2>{/if}
 				<div class="prose">{@html html}</div>
 			</div>

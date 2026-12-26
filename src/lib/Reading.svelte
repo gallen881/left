@@ -13,6 +13,7 @@
 		wide = false,
 		note = null,
 		edit = null,
+		articleHand = false,
 		children
 	}: {
 		/** The line below the title: a date, a number of photos */
@@ -25,6 +26,8 @@
 		note?: string | null;
 		/** Owner only: the address for editing this piece */
 		edit?: string | null;
+		/** Articles: the title is in the same handwriting as the text */
+		articleHand?: boolean;
 		children: Snippet;
 	} = $props();
 </script>
@@ -46,7 +49,7 @@
 	{:else}
 		<main class={["sheet", { wide }]} style:--accent={accent ?? 'var(--graphite)'}>
 			<span class="ribbon" aria-hidden="true"></span>
-			<h1>{title}</h1>
+			<h1 class={{ 'article-hand': articleHand }}>{title}</h1>
 			<p class="byline">{byline} {#if isDemo}<span class="demo-stamp">示範</span>{/if} {#if edit}<a href={edit}>修改</a>{/if}</p>
 			{@render children()}
 		</main>
