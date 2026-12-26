@@ -1,13 +1,12 @@
 <script lang="ts">
+	import Meta from '#lib/Meta.svelte';
 	import Reading from '#lib/Reading.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>{data.title}・書桌</title>
-</svelte:head>
+<Meta title={data.title} description={data.description} />
 
 <Reading byline="{data.date}・{data.photos.length} 張" title={data.title} isDemo={data.isDemo} accent={data.accent} edit={data.edit} wide>
 	{#if data.description}<p class="description">{data.description}</p>{/if}

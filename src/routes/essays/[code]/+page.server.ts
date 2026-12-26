@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { addressOf } from '#lib/server/address.ts';
 import { db, schema } from '#lib/server/db/index.ts';
 import { formatDate, sceneColor } from '#lib/server/desk.ts';
-import { articleHtml, essayTitle } from '#lib/server/markdown.ts';
+import { articleHtml, essayTitle, plain } from '#lib/server/markdown.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params, locals }) => {
@@ -16,6 +16,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
 	}
 	return {
 		excerpt: essayTitle(e.body),
+		summary: plain(e.body, 100),
 		date: formatDate(e.publishedAt),
 		html: articleHtml(e.body),
 		isDemo: e.isDemo,

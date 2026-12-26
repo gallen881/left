@@ -23,6 +23,7 @@
 	import type { Desk, DeskObject, PhotoStatus, ToolName } from './types';
 	import { standing, UPRIGHT } from './upright';
 	import { local } from '../local';
+	import type { SiteChange } from '../site';
 
 	let { desk: data, initialView = 'desk' }: { desk: Desk; initialView?: 'desk' | 'board' } = $props();
 
@@ -324,7 +325,7 @@
 			enterBoard();
 			return;
 		}
-		if (o.content.type === 'tool') {
+		if (o.content.type === 'tool' && o.content.tool !== 'stamp') {
 			opened = null;
 			use(o.content.tool);
 			return;
@@ -477,6 +478,14 @@
 			if (!saved) return; // The desk is still as it was arranged, so the button can be pressed again
 		}
 		await putDown();
+	}
+
+	async function stamp(change: SiteChange) {
+		if (!(await call('PUT', '/tools/site', change))) return false;
+		await refreshAll();
+		await tick();
+		nameTab();
+		return true;
 	}
 
 	async function retake() {
@@ -657,6 +666,12 @@
 		if (target !== view) go(target);
 	});
 
+	/** Between the desk and the board no new page is loaded, so the browser's tab has to be told */
+	function nameTab() {
+		const { title } = page.data.site;
+		document.title = view === 'board' ? `布告欄・${title}` : title;
+	}
+
 	// The transition: in every frame the board in both photos is aligned to the same quadrilateral on screen,
 	// which moves from its place in the whole view to its place in the close-up. Halfway, one fades out and the other fades in, like a camera pushing in and refocusing.
 	async function go(target: 'desk' | 'board') {
@@ -669,7 +684,7 @@
 		writing = false;
 		moving = true;
 		view = target;
-		document.title = toBoard ? '布告欄・書桌' : '書桌';
+		nameTab();
 		await tick();
 		const ds = deskStage;
 		const bs = boardStage;
@@ -794,7 +809,7 @@
 	style:--board-y="{-Math.max(0, keepBoard[1])}px"
 	style:--board-high="{Math.min(boardH, keepBoard[3]) - Math.max(0, keepBoard[1])}px"
 >
-	<h1 class="visually-hidden">書桌</h1>
+	<h1 class="visually-hidden">{page.data.site.title}</h1>
 	<p class="visually-hidden">
 		這個網站是一張書桌。書是文章，相簿是相簿，便利貼是隨筆，抽屜裡是收起來的舊東西，上方的布告欄是留言板。
 		用 Tab 鍵走過桌上的東西，按 Enter 先看預覽。
@@ -865,7 +880,7 @@
 					style:top="{t.box[1]}px"
 					width={t.box[2] - t.box[0]}
 					height={t.box[3] - t.box[1]}
-					alt="左邊的抽屜拉開了，裡面有紙筆、一捲紙膠帶、一罐油漆和刷子、一顆燈泡、一盒擺飾、信封、隨身碟和打開的鎖"
+					alt="左邊的抽屜拉開了，裡面有紙筆、一捲紙膠帶、一罐油漆和刷子、一顆燈泡、一盒擺飾、信封、隨身碟、一顆印章和打開的鎖"
 				/>
 			</picture>
 		{/if}
@@ -966,7 +981,7 @@
 						style:width="{x1 - x0}px"
 						style:height="{y1 - y0}px"
 						aria-label={o.label + ('isDemo' in o.content && o.content.isDemo ? '（示範）' : '')}
-						aria-expanded={o.kind === 'board' || o.kind === 'tool' ? undefined : opened?.id === o.id}
+						aria-expanded={o.kind === 'board' || (o.kind === 'tool' && o.id !== 'tool-stamp') ? undefined : opened?.id === o.id}
 						onmousedown={(e) => {
 							// The buttons are rectangles, the objects are not: do not select this one if something else was hit
 							if (objectAt(...toPhoto(e.clientX, e.clientY))?.id !== o.id) e.preventDefault();
@@ -1120,6 +1135,7 @@
 			onputup={putUp}
 			onremove={removeNote}
 			ontorn={freshen}
+			onstamp={stamp}
 			{onunlock}
 			onclose={closePreview}
 		/>

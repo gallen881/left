@@ -16,6 +16,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
 	}
 	return {
 		title: a.title,
+		summary: a.summary,
 		date: formatDate(a.publishedAt),
 		html: articleHtml(a.body),
 		isDemo: a.isDemo,

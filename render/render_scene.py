@@ -875,6 +875,21 @@ def tool_usb():
     return parts
 
 
+def tool_stamp():
+    """A rubber stamp with a turned handle, and the mark it just left on the paper: the site's name and sign."""
+    wood = material({"color": "#a8663a", "material": "paint"}, seed=906)
+    wood.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.32  # lacquered
+    ink = material({"color": "#b23a2e", "material": "paint"}, seed=907)
+    parts = [box((0, 0, 0.35), (4.9, 3.5, 0.7), ink, bevel=0.08),
+             box((0, 0, 1.3), (5.3, 3.9, 1.3), wood, bevel=0.3),
+             cylinder((0, 0, 2.5), 0.75, 1.4, wood), ring((0, 0, 2.1), 0.85, 0.24, wood),
+             sphere((0, 0, 4.1), 1.45, wood, scale=(1, 1, 0.95))]
+    x, y, r = -6.0, -0.6, 1.9
+    circle = [(x + r * math.cos(2 * math.pi * k / 40), y + r * math.sin(2 * math.pi * k / 40)) for k in range(40)]
+    star = [(x + d * math.sin(k * math.pi / 5), y + d * math.cos(k * math.pi / 5)) for k, d in enumerate((1.35, 0.6) * 5)]
+    return parts + [sheet(circle, 0.02, ink, 0.02), sheet(star, 0.05, WHITE_CARD, 0.02)]
+
+
 # two rows: what lies flat in front, what stands up behind it
 front = 24 - Q
 join(tool_write(), "tool-write", (-40.4, front + 0.6, TRAY), 14)
@@ -885,7 +900,8 @@ join(tool_paint(), "tool-paint", (-29.4, front - 4.4, TRAY), 0)
 join(tool_light(), "tool-light", (-14.8, front + 9.4, TRAY), -24)
 lying = join(padlock(True), "tool-lock", (-9.3, front + 5.2, TRAY), -10)
 join(tool_usb(), "tool-usb", (-36.0, front + 13.6, TRAY), 8)
-OPEN = ["tools-open", "tool-write", "tool-tape", "tool-paint", "tool-light", "tool-decor", "envelope", "tool-usb", "tool-lock"]
+join(tool_stamp(), "tool-stamp", (-36.4, front - 6.4, TRAY + 0.5), 12)  # on the paper
+OPEN = ["tools-open", "tool-write", "tool-tape", "tool-paint", "tool-light", "tool-decor", "envelope", "tool-usb", "tool-stamp", "tool-lock"]
 STATES = {"desk": ["tools"], "board": ["tools"], "tools": OPEN}
 STATES["bare"] = STATES["tools"]
 STATES["tall"], STATES["tall-tools"] = STATES["desk"], STATES["tools"]

@@ -1,12 +1,11 @@
 <script lang="ts">
+	import Meta from '#lib/Meta.svelte';
 	import DeskPage from '#lib/desk/DeskPage.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>布告欄・書桌</title>
-</svelte:head>
+<Meta title="布告欄" />
 
 <DeskPage desk={data.desk} initialView="board" />

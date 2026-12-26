@@ -6,6 +6,8 @@
 	import Miniature from '../Miniature.svelte';
 	import { PIECE_NAMES } from './names';
 	import Sheet from './Sheet.svelte';
+	import Stamp from './Stamp.svelte';
+	import type { SiteChange } from '../site';
 	import type { DeskObject, WaitingPhoto } from './types';
 
 	let {
@@ -16,6 +18,7 @@
 		onputup,
 		onremove,
 		ontorn,
+		onstamp,
 		onclose,
 		onunlock
 	}: {
@@ -28,15 +31,17 @@
 		onputup: (id: number) => Promise<void>;
 		onremove: (id: number) => Promise<boolean>;
 		ontorn: () => void;
+		onstamp: (change: SiteChange) => Promise<boolean>;
 		onclose: () => void;
 		onunlock: () => Promise<void>;
 	} = $props();
 
 	let sheet = $state<HTMLElement>();
 	const c = $derived(object.content);
+	const id = $derived(object.id); // New data for the same object must not take the focus away from what is being written
 
 	$effect(() => {
-		object.id; // move focus to the sheet whenever a new object is opened
+		id; // move focus to the sheet whenever a new object is opened
 		(sheet?.querySelector<HTMLElement>('input') ?? sheet)?.focus({ preventScroll: true });
 	});
 </script>
@@ -91,6 +96,9 @@
 		<div class="actions put-away">
 			<button class="pencil-button quiet" type="button" onclick={onclose}>放回抽屜</button>
 		</div>
+	{:else if c.type === 'tool'}
+		<h2 id="preview-title" class="visually-hidden">印章：網站的名字、圖示和連結的樣子</h2>
+		<Stamp {onstamp} {onclose} />
 	{:else if c.type === 'drawer' && plan}
 		<h2 id="preview-title">收起來的東西</h2>
 		<!-- The things in the drawer themselves: click one to put it on the desk -->

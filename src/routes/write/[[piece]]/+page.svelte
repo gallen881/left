@@ -7,6 +7,7 @@
 	import '#lib/assets/article-hand/article-hand.css';
 	import BackTag from '#lib/BackTag.svelte';
 	import Backdrop from '#lib/Backdrop.svelte';
+	import Meta from '#lib/Meta.svelte';
 	import PhotoTray, { printOf, type Print } from '#lib/desk/PhotoTray.svelte';
 	import Rip from '#lib/desk/Rip.svelte';
 	import { imagesIn, readyPhoto, sendPhoto } from '#lib/desk/send-photo.ts';
@@ -158,8 +159,8 @@
 	const heading = $derived(data.was ? `修改${what}` : { article: '寫一本新書', essay: '寫一張便利貼', album: '做一本相簿' }[type]);
 </script>
 
+<Meta title={heading} />
 <svelte:head>
-	<title>{heading}・書桌</title>
 	<meta name="robots" content="noindex" />
 </svelte:head>
 

@@ -68,7 +68,7 @@ export interface LockItem {
 	type: 'lock';
 }
 
-export type ToolName = 'write' | 'tape' | 'decor' | 'paint' | 'light' | 'usb' | 'lock';
+export type ToolName = 'write' | 'tape' | 'decor' | 'paint' | 'light' | 'usb' | 'stamp' | 'lock';
 export interface ToolItem {
 	type: 'tool';
 	tool: ToolName;

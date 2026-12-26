@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import Backdrop from '#lib/Backdrop.svelte';
+	import Meta from '#lib/Meta.svelte';
 </script>
 
-<svelte:head>
-	<title>{page.status === 404 ? '桌上沒有這個東西' : '出了一點問題'}・書桌</title>
-</svelte:head>
+<Meta title={page.status === 404 ? '桌上沒有這個東西' : '出了一點問題'} />
 
 <Backdrop src={page.data.backdrop ?? null} />
 <main class="lost">

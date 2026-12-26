@@ -1,6 +1,7 @@
 <script lang="ts">
 	import BackTag from '#lib/BackTag.svelte';
 	import Backdrop from '#lib/Backdrop.svelte';
+	import Meta from '#lib/Meta.svelte';
 	import Padlock from '#lib/Padlock.svelte';
 	import Sketch from '#lib/Sketch.svelte';
 	import type { PageProps } from './$types';
@@ -8,8 +9,8 @@
 	let { data, form }: PageProps = $props();
 </script>
 
+<Meta title="主人的抽屜" />
 <svelte:head>
-	<title>主人的抽屜・書桌</title>
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
