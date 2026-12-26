@@ -80,6 +80,7 @@ scene.cycles.samples = int(args["samples"])
 scene.cycles.use_adaptive_sampling = True
 scene.cycles.adaptive_threshold = 0.02
 scene.cycles.max_bounces = 8
+scene.cycles.use_light_tree = False  # with this few lights the tree costs more than it saves
 scene.cycles.caustics_reflective = False
 scene.cycles.caustics_refractive = False
 scene.cycles.sample_clamp_indirect = 4.0

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Render the desk scene with Blender, then publish it for visitors.
 //
-//   node scripts/render.mjs [--scene file] [--samples 96] [--res 1440x900] [--all] [--keep-raw]
+//   node scripts/render.mjs [--scene file] [--samples 32] [--res 1440x900] [--all] [--keep-raw]
 //
 // Pictures whose part of the scene has not changed are reused from the live version;
 // --all renders everything anyway.
@@ -42,7 +42,7 @@ const opt = (name, fallback) => {
 const sceneFile = path.resolve(
 	opt('scene', existsSync(path.join(DATA_DIR, 'scene.json')) ? path.join(DATA_DIR, 'scene.json') : path.join(ROOT, 'scene', 'default.json'))
 );
-const samples = opt('samples', process.env.RENDER_SAMPLES ?? '96');
+const samples = opt('samples', process.env.RENDER_SAMPLES ?? '32');
 const res = opt('res', '1440x900');
 const blender =
 	process.env.BLENDER ?? (existsSync('/opt/blender/blender') ? '/opt/blender/blender' : 'blender');
@@ -119,7 +119,7 @@ for (const name of kept) for (const file of FILES[name]) await fs.copyFile(path.
 const photograph = (on) => {
 	trouble = null;
 	return run(blender, [
-		'-b', '-P', 'render/render_scene.py', '--',
+		'-b', '-P', path.join(ROOT, 'render/render_scene.py'), '--', // Blender resolves paths against $PWD, so give the full path
 		'--scene', sceneCopy, '--out', rawDir, '--res', res, '--samples', samples, '--denoise', denoise,
 		'--views', shoot.join(','), '--proof', JSON.stringify(ask), '--device', on
 	]);
