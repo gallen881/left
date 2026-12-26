@@ -54,8 +54,9 @@ export function takeAll(limits: [RateLimit, string][], now = Date.now()): number
 
 /**
  * Turns an IP into the key used for counting. IPv6 users usually get a whole /64 and can change address at any time, so only the first four groups count.
+ * With groups = 3 it is the /48 around it, which one customer can also have to themselves.
  */
-export function addressKey(ip: string): string {
+export function addressKey(ip: string, groups = 4): string {
 	const v4 = ip.match(/^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i);
 	if (v4) return v4[1];
 	if (!ip.includes(':')) return ip;
@@ -64,7 +65,7 @@ export function addressKey(ip: string): string {
 	const after = tail ? tail.split(':') : [];
 	const zeros = Array(Math.max(0, 8 - before.length - after.length)).fill('0');
 	return [...before, ...zeros, ...after]
-		.slice(0, 4)
+		.slice(0, groups)
 		.map((group) => group.toLowerCase().replace(/^0+(?=.)/, ''))
 		.join(':');
 }

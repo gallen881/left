@@ -3,7 +3,7 @@ import { error, type Cookies } from '@sveltejs/kit';
 import { and, asc, eq, gt, lte } from 'drizzle-orm';
 import { db, schema } from './db';
 import { verifyPassword } from './credentials';
-import { addressKey, RateLimit } from './rate-limit';
+import { addressKey, RateLimit, takeAll } from './rate-limit';
 
 export interface Admin {
 	id: number;
@@ -19,20 +19,22 @@ const cookieOptions = (url: URL) => ({ path: '/', httpOnly: true, sameSite: 'lax
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
-// At most 10 tries per source in 15 minutes, reset by a correct one
+// At most 10 tries per source in 15 minutes, reset by a correct one. A /48 of IPv6 holds 65,536 sources, so it gets 30 as a whole
 const attempts = new RateLimit(10, 15 * 60 * 1000);
+const nearby = new RateLimit(30, 15 * 60 * 1000);
 
 /** Opens the owner's drawer with the password. There is only one owner, so no account name is needed. Returns null when it opened, otherwise the reason. */
 export async function unlock({ password, address, cookies, url }: { password: string; address: string; cookies: Cookies; url: URL }): Promise<{ status: number; message: string } | null> {
 	if (!password) return { status: 400, message: '還沒有輸入密碼。' };
 	// Count first, compare the password after, so that sending many requests at once does not give extra tries
-	const source = addressKey(address);
-	const wait = attempts.take(source);
+	const source = addressKey(address), around = addressKey(address, 3);
+	const wait = takeAll([[attempts, source], [nearby, around]]);
 	if (wait) return { status: 429, message: `試太多次了，請過 ${Math.ceil(wait / 60_000)} 分鐘再試。` };
 	const owner = db.select().from(schema.users).where(eq(schema.users.role, 'admin')).orderBy(asc(schema.users.id)).get();
 	if (!owner) return { status: 400, message: '還沒有設定密碼。請在伺服器上執行 npm run user:admin。' };
 	if (!(await verifyPassword(owner.passwordHash, password))) return { status: 400, message: '密碼不對。' };
 	attempts.clear(source);
+	nearby.clear(around);
 	startSession(cookies, url, owner.id);
 	return null;
 }
