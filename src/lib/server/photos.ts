@@ -58,15 +58,27 @@ export function photoSize(file: string): { width: number; height: number } | nul
 /** Which photos the text contains. */
 export const photosIn = (body: string) => [...body.matchAll(/\/media\/(photos\/[\w-]+\.webp)/g)].map((m) => m[1]);
 
+/** Whether an album, an article or an essay has this photo. */
+function inUse(file: string): boolean {
+	const { photos, articles, essays } = schema;
+	const either = `%${file.replace(/\.webp$/, '')}%`; // The text may have the large one or the small one
+	return !!(
+		db.select({ id: photos.id }).from(photos).where(eq(photos.file, file)).get() ??
+		db.select({ id: articles.id }).from(articles).where(like(articles.body, either)).get() ??
+		db.select({ id: essays.id }).from(essays).where(like(essays.body, either)).get()
+	);
+}
+
+/** Whether visitors may have this file. A photo that is not published yet, or was taken out again, stays in the folder but is only for the owner. */
+export function isPublic(relative: string): boolean {
+	const file = path.posix.normalize(relative).replace(/-s\.webp$/, '.webp');
+	return !file.startsWith('photos/') || (photoSize(file) !== null && inUse(file));
+}
+
 /** Deletes photo files, keeping those still used elsewhere. */
 export function discardPhotos(files: string[]) {
-	const { photos, articles, essays } = schema;
 	for (const file of new Set(files)) {
-		const used =
-			db.select({ id: photos.id }).from(photos).where(eq(photos.file, file)).get() ??
-			db.select({ id: articles.id }).from(articles).where(like(articles.body, `%${file}%`)).get() ??
-			db.select({ id: essays.id }).from(essays).where(like(essays.body, `%${file}%`)).get();
-		if (used) continue;
+		if (inUse(file)) continue;
 		for (const f of new Set([file, smallOf(file)])) rmSync(path.join(MEDIA, f), { force: true });
 	}
 }
