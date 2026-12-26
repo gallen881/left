@@ -11,6 +11,7 @@
 	import Rip from '#lib/desk/Rip.svelte';
 	import { imagesIn, readyPhoto, sendPhoto } from '#lib/desk/send-photo.ts';
 	import TearButton from '#lib/desk/TearButton.svelte';
+	import { local } from '#lib/local.ts';
 	import Miniature from '#lib/Miniature.svelte';
 	import type { AlbumPhoto } from '#lib/photos.ts';
 	import Sketch from '#lib/Sketch.svelte';
@@ -69,7 +70,7 @@
 	}
 
 	onMount(() => {
-		const saved = localStorage.getItem(key);
+		const saved = local.get(key);
 		if (saved && !form) {
 			lay({ ...BLANK, ...JSON.parse(saved) });
 			restored = true;
@@ -80,8 +81,8 @@
 	$effect(() => {
 		const now = { type, title, summary, body, photos };
 		if (!ready) return;
-		if (same(now, blank)) localStorage.removeItem(key);
-		else localStorage.setItem(key, JSON.stringify(now));
+		if (same(now, blank)) local.remove(key);
+		else local.set(key, JSON.stringify(now));
 	});
 
 	function startOver() {
@@ -143,7 +144,7 @@
 	}
 	function away() {
 		ready = false;
-		localStorage.removeItem(key);
+		local.remove(key);
 		goto('/');
 	}
 
@@ -184,7 +185,7 @@
 			return async ({ result, update }) => {
 				if (result.type === 'redirect') {
 					ready = false;
-					localStorage.removeItem(key);
+					local.remove(key);
 				}
 				await update({ reset: false });
 				pending = edited = false;

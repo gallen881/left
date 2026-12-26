@@ -22,6 +22,7 @@
 	import { fit, fitTransform, frameIn, lerpQuad, mapPoint, onScreen, planeToQuad, shifted, slide, SMALLEST, warp, type Framing } from './geometry';
 	import type { Desk, DeskObject, PhotoStatus, ToolName } from './types';
 	import { standing, UPRIGHT } from './upright';
+	import { local } from '../local';
 
 	let { desk: data, initialView = 'desk' }: { desk: Desk; initialView?: 'desk' | 'board' } = $props();
 
@@ -173,7 +174,7 @@
 		if (deskPhoto && !deskPhoto.complete) deskLoaded = false;
 		if (deskLoaded) deskShown();
 		if (boardPhoto && !boardPhoto.complete) boardLoaded = false;
-		draft.name = localStorage.getItem('note-name') ?? '';
+		draft.name = local.get('note-name') ?? '';
 	});
 
 	/** Which part of a photo that is larger than the screen to begin with */
@@ -557,7 +558,7 @@
 	}
 
 	async function onposted({ id, waiting }: { id: number; waiting: boolean }) {
-		localStorage.setItem('note-name', draft.name);
+		local.set('note-name', draft.name);
 		if (draft.photo) URL.revokeObjectURL(draft.photo.url);
 		draft = { ...blankNote(draft.name), color: draft.color };
 		writing = false;
