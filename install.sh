@@ -276,16 +276,32 @@ else
 	done
 fi
 
+# The site gets nothing of the machine but its own folder and the network, in case somebody ever finds a way in.
+# Left out on purpose: PrivateDevices (hides the graphics card) and MemoryDenyWriteExecute (Node.js compiles while running).
+# Older versions of systemd skip what they do not know
 common="User=$NAME
 WorkingDirectory=$PREFIX/app
 EnvironmentFile=$SETTINGS
 Environment=HOME=$DATA
+UMask=0027
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=$DATA"
-if [ "$port" -lt 1024 ]; then low_port='AmbientCapabilities=CAP_NET_BIND_SERVICE'; else low_port=''; fi
+ReadWritePaths=$DATA
+ProtectProc=invisible
+ProtectHostname=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native"
+if [ "$port" -lt 1024 ]; then low_port=$'AmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE'; else low_port='CapabilityBoundingSet='; fi
 cat >"$UNITS/$NAME.service" <<TEXT
 [Unit]
 Description=Desk blog
@@ -309,6 +325,7 @@ Description=Desk blog: take the photos of the desk
 [Service]
 Type=oneshot
 $common
+CapabilityBoundingSet=
 # If the machine runs out of memory, give up the photo rather than something else
 OOMScoreAdjust=500
 ExecStart=$PREFIX/node/bin/node scripts/render.mjs
