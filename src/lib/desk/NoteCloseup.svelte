@@ -34,7 +34,7 @@
 	});
 </script>
 
-<Sheet bind:element={sheet} {side} accent={note.kind === 'sticker' ? null : note.color} label="{note.authorName}的便條紙">
+<Sheet bind:element={sheet} {side} accent={note.kind === 'sticker' ? null : note.color} label="{note.authorName}的便條紙" onpushed={onclose}>
 	<BigNote kind={note.kind} color={note.color} n={note.id} tape={note.isOwner ? tape : null} {tear}>
 		{#if note.kind === 'text'}
 			<div class="words">{@html note.html}</div>

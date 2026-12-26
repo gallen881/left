@@ -56,6 +56,7 @@
 <style>
 	.reading-room {
 		min-height: 100vh;
+		min-height: 100svh;
 		padding: clamp(4.5rem, 10vh, 7rem) 1.5rem 6rem;
 	}
 	/* Nothing rendered yet: just the wall and a little window light */
@@ -127,6 +128,27 @@
 		margin: 1.6rem 0 0;
 		font-size: var(--step--1);
 		line-height: 1.4;
+	}
+	/* On a phone the paper reaches almost to the edges of the screen, so a line still holds enough characters */
+	@media (max-width: 640px) {
+		.reading-room {
+			padding: calc(5.2rem + env(safe-area-inset-top)) 0.6rem calc(3rem + env(safe-area-inset-bottom));
+		}
+		.reading-room:has(.note) {
+			padding-inline: 1.1rem;
+		}
+		.sheet {
+			padding: 2.4rem 1.35rem 2.4rem;
+		}
+		.ribbon {
+			right: 1.35rem;
+		}
+		.sheet h1 {
+			margin-right: 2rem;
+		}
+		.note {
+			padding: 3.2rem 1.7rem 1.4rem;
+		}
 	}
 	.pin {
 		position: absolute;

@@ -1,7 +1,13 @@
+<script lang="ts" module>
+	/** On a phone: which part of the desk was in view, for coming back from an article. Only the browser writes it */
+	let left: { x: number; y: number } | null = null;
+</script>
+
 <script lang="ts">
 	// The home page: one pre-rendered photo of a miniature desk, plus the exact outline of every object.
 	// The mouse uses the hit map to tell what it points at; the keyboard walks through the objects with invisible buttons on the photo.
-	import { onMount, tick } from 'svelte';
+	import { onMount, setContext, tick, untrack } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import BoardNotes from './BoardNotes.svelte';
@@ -12,10 +18,12 @@
 	import { blankNote } from './notes';
 	import OwnerSlip from './OwnerSlip.svelte';
 	import Preview from './Preview.svelte';
+	import { COVERED, Covered, FROM_BELOW } from './Sheet.svelte';
 	import type { Studio } from './studio.svelte';
+	import { Sweep } from './sweep.svelte';
 	import Tape from './Tape.svelte';
 	import Sketch from '../Sketch.svelte';
-	import { fit, fitTransform, lerpQuad, mapPoint, onScreen, planeToQuad, warp } from './geometry';
+	import { fitTransform, frameIn, lerpQuad, mapPoint, onScreen, planeToQuad, shifted, warp } from './geometry';
 	import type { Desk, DeskObject, PhotoStatus, ToolName } from './types';
 
 	let { desk, initialView = 'desk' }: { desk: Desk; initialView?: 'desk' | 'board' } = $props();
@@ -38,6 +46,7 @@
 	let deskPhoto = $state<HTMLImageElement>();
 	let boardPhoto = $state<HTMLImageElement>();
 	let intro = $state(false);
+	let look = $state(false); // The browser has taken over and knows the size of the screen
 	let pushedBoard = false;
 
 	let deskStage = $state<HTMLElement>();
@@ -61,8 +70,51 @@
 		return [Math.min(q[0][0], q[3][0]) - pad, Math.min(q[0][1], q[1][1]) - pad, Math.max(q[1][0], q[2][0]) + pad, Math.max(q[2][1], q[3][1]) + pad];
 	});
 	const view0 = $derived<[number, number]>([vw || desk.frame[2] - desk.frame[0], vh || desk.frame[3] - desk.frame[1]]);
-	const deskFit = $derived(fit(view0[0], view0[1], W, H, desk.frame, keepDesk));
-	const boardFit = $derived(fit(view0[0], view0[1], W, H, desk.frame, keepBoard));
+	const deskFit = $derived(frameIn(view0[0], view0[1], W, H, desk.frame, keepDesk));
+	// The note pad hangs at the bottom right: slid all the way over, there is bare wall below it and not a note
+	const boardFit = $derived(frameIn(view0[0], view0[1], W, H, desk.frame, keepBoard, 90));
+
+	// On a phone the photo is larger than the screen and slides: these say which part is in view
+	const deskSweep = new Sweep();
+	const boardSweep = new Sweep();
+	/** A sheet that comes up from the bottom covers part of the photo: what it is about moves up, out from under it */
+	const covered = new Covered();
+	setContext(COVERED, covered);
+	const fromBelow = new MediaQuery(FROM_BELOW);
+	const deskSeen = $derived(deskSweep.seen(deskFit));
+	const boardSeen = $derived(boardSweep.seen(boardFit));
+	/** The part of the photo the sheet is about */
+	const subject = $derived.by<number[] | null>(() => {
+		if (!fromBelow.current) return null;
+		if (view === 'board') {
+			const n = notes.find((n) => n.id === near);
+			if (!n) return null;
+			const at = (x: number, y: number) => mapPoint(boardPlane, desk.board.boardQuad, [x, y]);
+			return [...at(n.x, n.y), ...at(n.x + 14, n.y + 15)];
+		}
+		if (opened) return all.find((o) => o.id === opened?.id)?.bbox ?? null;
+		if (studio?.tool === 'light') return desk.tools?.bare.box ?? null;
+		if (studio && picked) return [...desk.objects, ...decor].find((o) => o.id === picked)?.bbox ?? desk.tools?.bare.box ?? null;
+		return null;
+	});
+	const lift = $derived.by(() => {
+		if (!subject || !covered.height) return 0;
+		const f = view === 'board' ? boardFit : deskFit;
+		const top = f.y + subject[1] * f.scale, bottom = f.y + subject[3] * f.scale;
+		const room = vh - covered.height;
+		// Up until there is a little air below it, but its top stays on screen, and never further than the sheet reaches
+		return Math.round(Math.max(0, Math.min(bottom + 26 - room, top - 24, covered.height)));
+	});
+	// The same thing also slides in from the side, if it is not in view
+	$effect(() => {
+		if (!subject || !covered.height) return;
+		untrack(() => {
+			const [sweep, f, seen] = view === 'board' ? [boardSweep, boardFit, boardSeen] : [deskSweep, deskFit, deskSeen];
+			if (!f.sweeps) return;
+			const x0 = seen.x + subject[0] * f.scale, x1 = seen.x + subject[2] * f.scale;
+			if (x0 < 12 || x1 > vw - 12) sweep.glide((x0 + x1) / 2 - vw / 2, 0, reduceMotion());
+		});
+	});
 	// When the photo does not fill the window, its edges are feathered into an enlarged, blurred copy of itself behind
 	const feather = (f: { scale: number }) => ({
 		'feather-x': W * f.scale < view0[0] - 1,
@@ -86,8 +138,19 @@
 	let hit: { data: Uint8ClampedArray; w: number; h: number } | null = null;
 
 	onMount(() => {
+		look = true;
 		if (deskPhoto && !deskPhoto.complete) deskLoaded = false;
-		else deskShown();
+		// Once the photo has the size that belongs to this screen: slide to where it was left.
+		// Held sideways, the board is at the top and the desk below it, so start at the desk
+		tick().then(() => {
+			if (left) deskSweep.to(left.x, left.y);
+			else if (deskFit.track[1] > vh + 1) {
+				const highest = Math.min(...desk.objects.filter((o) => o.kind !== 'board').map((o) => o.bbox[1]));
+				deskSweep.to(0, deskFit.y + highest * deskFit.scale - 14);
+			}
+			placed = true;
+			if (deskLoaded) deskShown();
+		});
 		if (boardPhoto && !boardPhoto.complete) boardLoaded = false;
 		draft.name = localStorage.getItem('note-name') ?? '';
 	});
@@ -119,14 +182,14 @@
 		return Math.round((r - 8) / 16) + 16 * Math.round((g - 8) / 16);
 	}
 
-	const toPhoto = (clientX: number, clientY: number): [number, number] => [(clientX - deskFit.x) / deskFit.scale, (clientY - deskFit.y) / deskFit.scale];
+	const toPhoto = (clientX: number, clientY: number): [number, number] => [(clientX - deskSeen.x) / deskSeen.scale, (clientY + lift - deskSeen.y) / deskSeen.scale];
 
-	/** Which object is at this point of the photo; small things (sticky notes) get a few pixels of tolerance. */
-	function objectAt(x: number, y: number): DeskObject | null {
+	/** Which object is at this point of the photo; small things (sticky notes) get a few pixels of tolerance, and more under a finger. */
+	function objectAt(x: number, y: number, tolerance = 3): DeskObject | null {
 		const hx = Math.floor(x / desk.hit.scale);
 		const hy = Math.floor(y / desk.hit.scale);
 		let n = indexAt(hx, hy);
-		for (let r = 1; !n && r <= 3; r++) {
+		for (let r = 1; !n && r <= tolerance; r++) {
 			for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) {
 				n = indexAt(hx + dx, hy + dy);
 				if (n) break;
@@ -135,18 +198,40 @@
 		return byIndex.get(n) ?? null;
 	}
 
+	/** The last thing used was a finger, not a mouse or the keyboard */
+	let touching = false;
+	/** A finger is about 20 px across; the hit map is smaller than the photo */
+	const touched = (e: MouseEvent) => objectAt(...toPhoto(e.clientX, e.clientY), touching ? Math.round(11 / deskFit.scale / desk.hit.scale) : 3);
+
+	// A finger cannot hover: resting on something lights it up and shows its name, and letting go opens it. A finger that slides away only looked around.
+	let resting: ReturnType<typeof setTimeout> | undefined;
+	function onpointerdown(e: PointerEvent) {
+		deskSweep.stop();
+		if (!touching || view !== 'desk' || moving || busy) return;
+		const o = touched(e);
+		clearTimeout(resting);
+		if (o && o.content.type !== 'decor') resting = setTimeout(() => (hovered = o.id), 90);
+	}
+	function letGo() {
+		clearTimeout(resting);
+		if (touching) hovered = null;
+	}
+
 	function onpointermove(e: PointerEvent) {
-		if (view !== 'desk' || moving || busy) return;
+		if (view !== 'desk' || moving || busy || e.pointerType === 'touch') return;
 		const o = objectAt(...toPhoto(e.clientX, e.clientY));
 		hovered = o && o.content.type !== 'decor' ? o.id : null; // Decorations are only for looks and do not react to the pointer
 	}
 
 	function onclick(e: MouseEvent) {
 		if (view !== 'desk' || moving || busy) return;
-		const o = objectAt(...toPhoto(e.clientX, e.clientY));
+		const o = touched(e);
+		if (o?.kind === 'board') aimed = mapPoint(desk.desk.boardQuad, desk.board.boardQuad, toPhoto(e.clientX, e.clientY));
 		if (o && o.content.type !== 'decor') open(o);
 		else opened = null;
 	}
+	/** The place on the board that was pressed: on a phone, that is the part to come close to */
+	let aimed: [number, number] | null = null;
 
 	// ------------------------------------------------------------ open / preview
 	function open(o: DeskObject) {
@@ -420,12 +505,20 @@
 	}
 
 	const boardPlane = $derived<[[number, number], [number, number], [number, number], [number, number]]>([[0, 0], [desk.boardSize[0], 0], [desk.boardSize[0], desk.boardSize[1]], [0, desk.boardSize[1]]]);
-	const toBoard = (clientX: number, clientY: number) => mapPoint(onScreen(desk.board.boardQuad, boardFit), boardPlane, [clientX, clientY]);
+	const toBoard = (clientX: number, clientY: number) => mapPoint(onScreen(desk.board.boardQuad, boardSeen), boardPlane, [clientX, clientY + lift]);
 
 	const previewSide = $derived(opened && opened.centroid[0] > W * 0.55 ? 'left' : 'right');
 
 	// ------------------------------------------------------------ desk <-> board
 	const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+	/** A mouse wheel only turns up and down; in a narrow window it slides the photo sideways */
+	function sideways(e: WheelEvent, sweep: Sweep) {
+		const { el } = sweep;
+		if (!el || e.ctrlKey || el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+		sweep.stop();
+		el.scrollLeft += e.deltaY;
+	}
 
 	function enterBoard() {
 		pushedBoard = true;
@@ -462,8 +555,15 @@
 		await tick();
 		const ds = deskStage;
 		const bs = boardStage;
-		const closeUp = onScreen(desk.board.boardQuad, boardFit);
-		const wide = onScreen(desk.desk.boardQuad, deskFit);
+		if (toBoard && boardFit.sweeps) {
+			// Come close to the part of the board that was pressed, or else to its middle
+			const [x, y] = aimed ?? mapPoint(boardPlane, desk.board.boardQuad, [desk.boardSize[0] / 2, desk.boardSize[1] / 2]);
+			boardSweep.to(boardFit.x + x * boardFit.scale - vw / 2, boardFit.y + y * boardFit.scale - vh / 2);
+		}
+		aimed = null;
+		deskSweep.stop();
+		const closeUp = onScreen(desk.board.boardQuad, boardSeen);
+		const wide = onScreen(desk.desk.boardQuad, deskSeen);
 		const quick = reduceMotion();
 		const duration = quick ? 240 : 950;
 		const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -479,8 +579,8 @@
 					bs.style.opacity = String(p);
 				} else {
 					const q = lerpQuad(wide, closeUp, ease(p));
-					ds.style.transform = warp(desk.desk.boardQuad, q);
-					bs.style.transform = warp(desk.board.boardQuad, q);
+					ds.style.transform = warp(desk.desk.boardQuad, shifted(q, deskSweep.x, deskSweep.y));
+					bs.style.transform = warp(desk.board.boardQuad, shifted(q, boardSweep.x, boardSweep.y));
 					bs.style.opacity = String(smooth(0.3, 0.75, p));
 					ds.style.opacity = String(1 - smooth(0.7, 0.95, p));
 				}
@@ -505,6 +605,7 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
+		touching = false;
 		if (e.key !== 'Escape') return;
 		if (opened) closePreview();
 		else if (writing) stopWriting();
@@ -516,37 +617,61 @@
 
 	// ------------------------------------------------------------ first load
 	let introPlayed = false;
+	let placed = false;
 	function deskShown() {
 		deskLoaded = true;
+		if (!placed) return;
 		if (view === 'desk' && !introPlayed) {
 			introPlayed = true;
 			intro = true;
 			setTimeout(() => (intro = false), 1700);
+			// On a phone the first look goes a little to the side and back: the desk goes on over there
+			if (deskFit.sweeps && !left && !reduceMotion()) {
+				const down = deskFit.track[1] > vh + 1;
+				deskSweep.peek(down ? 0 : 72, down ? -72 : 0);
+			}
 		}
 	}
 
 	// Labels go above the object, or below when there is no room above.
+	let tagWidth = $state(0);
 	const tag = $derived.by(() => {
 		if (view !== 'desk' || moving) return null;
 		const at = busy ? hint && { text: hint.text, bbox: [hint.x, hint.y, hint.x, hint.y + 40] } : active && { text: active.label, bbox: active.bbox };
 		if (!at) return null;
 		const [x0, y0, x1, y1] = at.bbox;
-		const cx = deskFit.x + ((x0 + x1) / 2) * deskFit.scale;
-		const top = deskFit.y + y0 * deskFit.scale;
-		const bottom = deskFit.y + y1 * deskFit.scale;
+		const cx = deskSeen.x + ((x0 + x1) / 2) * deskSeen.scale;
+		const top = deskSeen.y + y0 * deskSeen.scale - lift;
+		const bottom = deskSeen.y + y1 * deskSeen.scale - lift;
 		const above = top > 70;
+		const clear = Math.max(120, tagWidth / 2 + 10); // Long names stay on the screen as well
 		return {
 			text: at.text,
-			x: Math.min(Math.max(cx, 120), (vw || W) - 120),
+			x: Math.min(Math.max(cx, clear), (vw || W) - clear),
 			y: above ? top - 12 : bottom + 12,
 			above
 		};
 	});
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onpointerdowncapture={(e) => (touching = e.pointerType === 'touch')} />
 
-<div class="room" bind:clientWidth={vw} bind:clientHeight={vh}>
+<svelte:head>
+	<!-- The browser's own bars take the colour of the top of the photo -->
+	<meta name="theme-color" content={desk[view].edges.top} />
+</svelte:head>
+
+<div
+	class={['room', { first: !look }]}
+	bind:clientWidth={vw}
+	bind:clientHeight={vh}
+	style:--desk-x="{-Math.max(0, keepDesk[0])}px"
+	style:--desk-y="{-Math.max(0, keepDesk[1])}px"
+	style:--desk-high="{Math.min(H, keepDesk[3]) - Math.max(0, keepDesk[1])}px"
+	style:--board-x="{-Math.max(0, keepBoard[0])}px"
+	style:--board-y="{-Math.max(0, keepBoard[1])}px"
+	style:--board-high="{Math.min(H, keepBoard[3]) - Math.max(0, keepBoard[1])}px"
+>
 	<h1 class="visually-hidden">書桌</h1>
 	<p class="visually-hidden">
 		這個網站是一張書桌。書是文章，相簿是相簿，便利貼是隨筆，抽屜裡是收起來的舊東西，上方的布告欄是留言板。
@@ -563,12 +688,26 @@
 		></div>
 	{/each}
 
+	<div
+		class={['pan', { sweeps: deskFit.sweeps, away: view !== 'desk' && !moving, still: moving }]}
+		bind:this={deskSweep.el}
+		style:translate="0 {view === 'desk' ? -lift : 0}px"
+		onscroll={() => {
+			deskSweep.look();
+			if (deskFit.sweeps && !moving && placed) left = { x: deskSweep.x, y: deskSweep.y };
+		}}
+		onwheel={(e) => sideways(e, deskSweep)}
+	>
+	<div class="track" style:width="{deskFit.track[0]}px" style:height="{deskFit.track[1]}px">
 	<!-- Whole view: what the mouse points at is decided by the object index image rendered with the photo -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div
 		class={["stage", "desk-stage", feather(deskFit), { away: view !== 'desk' && !moving, moving, developed: deskLoaded, pointing: hovered !== null }]}
 		bind:this={deskStage}
+		{onpointerdown}
 		{onpointermove}
+		onpointerup={letGo}
+		onpointercancel={letGo}
 		onpointerleave={() => (hovered = null)}
 		{onclick}
 		style:width="{W}px"
@@ -681,6 +820,8 @@
 				{plan}
 				{toPhoto}
 				{objectAt}
+				sweeps={deskFit.sweeps}
+				edge={(...at) => deskSweep.edge(...at)}
 				bind:hint
 				bind:beckon
 				onboard={enterBoard}
@@ -706,7 +847,10 @@
 							// The buttons are rectangles, the objects are not: do not select this one if something else was hit
 							if (objectAt(...toPhoto(e.clientX, e.clientY))?.id !== o.id) e.preventDefault();
 						}}
-						onfocus={() => (focused = o.id)}
+						onfocus={() => {
+							// After a touch, focus still comes back here for the keyboard, but nothing needs to stay lit
+							if (!touching) focused = o.id;
+						}}
 						onblur={() => (focused = null)}
 						onclick={(e) => {
 							// A keyboard press (detail is 0) opens it directly; mouse clicks go to the layer above, which uses the index image
@@ -720,7 +864,17 @@
 			{/each}
 		</ul>
 	</div>
+	</div>
+	</div>
 
+	<div
+		class={['pan', { sweeps: boardFit.sweeps, away: view !== 'board' && !moving, still: moving }]}
+		bind:this={boardSweep.el}
+		style:translate="0 {view === 'board' ? -lift : 0}px"
+		onscroll={boardSweep.look}
+		onwheel={(e) => sideways(e, boardSweep)}
+	>
+	<div class="track" style:width="{boardFit.track[0]}px" style:height="{boardFit.track[1]}px">
 	<!-- The board close-up. Clicking an empty spot puts the note being looked at back -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div
@@ -757,6 +911,8 @@
 			{toBoard}
 			{landed}
 			{near}
+			sweeps={boardFit.sweeps}
+			edge={(...at) => boardSweep.edge(...at)}
 			onmoved={moveNote}
 			onopen={(id) => {
 				writing = false;
@@ -764,6 +920,8 @@
 			}}
 			transform={planeToQuad(desk.boardSize[0] * UNIT, desk.boardSize[1] * UNIT, desk.board.boardQuad)}
 		/>
+	</div>
+	</div>
 	</div>
 
 	{#if view === 'board' && !moving}
@@ -815,7 +973,7 @@
 	{/if}
 
 	{#if tag}
-		<div class={["label", { below: !tag.above }]} style:left="{tag.x}px" style:top="{tag.y}px" aria-hidden="true">
+		<div class={["label", { below: !tag.above }]} bind:offsetWidth={tagWidth} style:left="{tag.x}px" style:top="{tag.y}px" aria-hidden="true">
 			<span>{tag.text}</span>
 			{#if !busy && active && 'isDemo' in active.content && active.content.isDemo}<span class="demo-stamp">示範</span>{/if}
 		</div>
@@ -864,12 +1022,67 @@
 	.backdrop.hidden {
 		opacity: 0;
 	}
+	/* A window onto the photo. On a phone the photo is larger than it and slides below the finger; everywhere else it just fits */
+	.pan {
+		position: absolute;
+		inset: 0;
+		overflow: hidden;
+		transition: translate 420ms var(--ease-out);
+	}
+	.pan.sweeps {
+		overflow: auto;
+		overscroll-behavior: none;
+		scrollbar-width: none;
+		touch-action: pan-x pan-y pinch-zoom;
+		-webkit-tap-highlight-color: transparent;
+	}
+	.pan.still {
+		overflow: hidden;
+		transition: none;
+	}
+	.pan.away {
+		visibility: hidden;
+	}
+	@media (pointer: fine) {
+		.pan.sweeps {
+			scrollbar-width: thin;
+		}
+	}
+	/* Also keeps the photo from being slid past the desk, onto empty wall */
+	.track {
+		position: relative;
+		min-width: 100%;
+		min-height: 100%;
+		overflow: clip;
+	}
 	.stage {
 		position: absolute;
 		left: 0;
 		top: 0;
 		transform-origin: 0 0;
 		overflow: clip;
+	}
+	/* The page as the server sent it does not know the size of the screen. On a phone, the first picture is already in the right place. The same sum as frameIn */
+	@media (max-width: 540px) and (orientation: portrait) {
+		.first .stage {
+			--size: min(1, tan(atan2(100dvh, var(--high))));
+			transform: scale(var(--size)) translate(var(--x), var(--y)) !important;
+			mask-image: none;
+		}
+		.first .track {
+			width: 100% !important;
+			height: 100% !important;
+		}
+		.first .desk-stage {
+			--high: var(--desk-high);
+			--x: var(--desk-x);
+			--y: var(--desk-y);
+		}
+		.first .board-stage {
+			--high: var(--board-high);
+			--x: var(--board-x);
+			--y: var(--board-y);
+		}
 	}
 	/* Only the blurred placeholder shows until the photo has loaded: notes and outlines appear together once it has developed */
 	.stage:not(.developed) :global(.plane),
@@ -1090,8 +1303,8 @@
 	.board-nav {
 		animation: label-in 260ms var(--ease-out) both;
 		position: absolute;
-		top: clamp(16px, 3vh, 32px);
-		left: clamp(16px, 3vw, 40px);
+		top: calc(clamp(16px, 3vh, 32px) + env(safe-area-inset-top));
+		left: calc(clamp(16px, 3vw, 40px) + env(safe-area-inset-left));
 		z-index: 10;
 		display: flex;
 		align-items: center;

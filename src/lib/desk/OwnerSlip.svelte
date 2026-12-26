@@ -74,8 +74,8 @@
 <style>
 	.slip {
 		position: absolute;
-		top: clamp(16px, 3vh, 32px);
-		left: clamp(16px, 3vw, 40px);
+		top: calc(clamp(16px, 3vh, 32px) + env(safe-area-inset-top));
+		left: calc(clamp(16px, 3vw, 40px) + env(safe-area-inset-left));
 		z-index: 10;
 		display: flex;
 		align-items: center;

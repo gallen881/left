@@ -32,18 +32,45 @@ export function fit(
 	const coversPhoto = Math.max(vw / w, vh / h);
 	let scale = Math.min(Math.max(vw / (fx1 - fx0), vh / (fy1 - fy0)), fitsKeep);
 	if (scale < coversPhoto) scale = Math.min(coversPhoto, fitsKeep);
-	const place = (v: number, lo: number, hi: number, full: number, centre: number) => {
-		let t = v / 2 - centre * scale;
-		if (full * scale >= v) t = Math.min(0, Math.max(v - full * scale, t));
-		else t = (v - full * scale) / 2;
-		// Everything must stay in view: the left (top) edge not below 0, the right (bottom) edge not beyond the window
-		return Math.min(v - hi * scale, Math.max(-lo * scale, t));
-	};
 	return {
 		scale,
-		x: place(vw, kx0, kx1, w, (fx0 + fx1) / 2),
-		y: place(vh, ky0, ky1, h, (fy0 + fy1) / 2)
+		x: place(vw, scale, kx0, kx1, w, (fx0 + fx1) / 2),
+		y: place(vh, scale, ky0, ky1, h, (fy0 + fy1) / 2)
 	};
+}
+
+function place(v: number, scale: number, lo: number, hi: number, full: number, centre: number): number {
+	let t = v / 2 - centre * scale;
+	if (full * scale >= v) t = Math.min(0, Math.max(v - full * scale, t));
+	else t = (v - full * scale) / 2;
+	// Everything must stay in view: the left (top) edge not below 0, the right (bottom) edge not beyond the window
+	return Math.min(v - hi * scale, Math.max(-lo * scale, t));
+}
+
+/** Smaller than this, the things on the desk are hard to make out and to hit with a finger */
+const SMALLEST = 0.6;
+
+/** track: the size of the area the photo slides in; the window itself when everything fits */
+export interface Framing extends Fit {
+	track: [number, number];
+	sweeps: boolean;
+}
+
+/**
+ * The same as fit, except on phones: there the whole desk would become tiny, so the photo fills the short way and slides along the long way.
+ * It slides from one end of keep to the other and no further, so nobody gets lost on an empty wall.
+ * beyond: a little more wall at the right-hand end, for what hangs there.
+ */
+export function frameIn(vw: number, vh: number, w: number, h: number, frame: [number, number, number, number], keep: [number, number, number, number], beyond = 0): Framing {
+	const still = fit(vw, vh, w, h, frame, keep);
+	if (still.scale >= SMALLEST) return { ...still, track: [vw, vh], sweeps: false };
+	const x0 = Math.max(0, keep[0]), y0 = Math.max(0, keep[1]), x1 = Math.min(w, keep[2] + beyond), y1 = Math.min(h, keep[3]);
+	const scale = Math.min(1, Math.max(vw / (x1 - x0), vh / (y1 - y0)));
+	const along = (v: number, lo: number, hi: number, full: number): [number, number] =>
+		(hi - lo) * scale > v + 1 ? [-lo * scale, (hi - lo) * scale] : [place(v, scale, lo, hi, full, (lo + hi) / 2), v];
+	const [x, across] = along(vw, x0, x1, w);
+	const [y, down] = along(vh, y0, y1, h);
+	return { scale, x, y, track: [across, down], sweeps: true };
 }
 
 export const fitTransform = (f: Fit) => `translate(${f.x}px, ${f.y}px) scale(${f.scale})`;
@@ -106,3 +133,5 @@ export const onScreen = (q: Quad, f: Fit): Quad => q.map(([x, y]) => [f.x + x * 
 
 export const lerpQuad = (a: Quad, b: Quad, t: number): Quad =>
 	a.map(([x, y], i) => [x + (b[i][0] - x) * t, y + (b[i][1] - y) * t]) as Quad;
+
+export const shifted = (q: Quad, dx: number, dy: number): Quad => q.map(([x, y]) => [x + dx, y + dy]) as Quad;

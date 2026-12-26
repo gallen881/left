@@ -104,6 +104,24 @@
 		translate: 0 -6px;
 		box-shadow: 0 0 0 1.5px #fffdf8, 0 0 14px rgb(255 249 236 / 0.8), 0 22px 28px -12px rgb(45 32 20 / 0.5);
 	}
+	/* On a phone: as wide as the screen, below the desk top */
+	@media (max-width: 640px) {
+		.box {
+			right: 14px;
+			bottom: calc(12px + env(safe-area-inset-bottom));
+			left: 14px;
+			width: auto;
+		}
+	}
+	/* On its side a phone is short: a small box in the corner */
+	@media (max-height: 480px) {
+		.box {
+			width: 250px;
+		}
+		button {
+			padding: 8px 10px 5px;
+		}
+	}
 	@keyframes lift-in {
 		from {
 			opacity: 0;

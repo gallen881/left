@@ -96,7 +96,7 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div
 		class="reach"
-		onpointermove={(e) => (hovered = at(e))}
+		onpointermove={(e) => (hovered = e.pointerType === 'touch' ? null : at(e))}
 		onpointerleave={() => (hovered = null)}
 		onclick={(e) => {
 			const spot = at(e);

@@ -4,6 +4,7 @@
 	import type { Arrangement } from './arrangement.svelte';
 	import { bulbs, DECOR, LIGHTS } from './decor';
 	import { absolute, clampToDesk, footprint, project, stackFrom, type Item, type Placed } from './layout';
+	import { everyFrame, keepsStill } from './sweep.svelte';
 	import type { Desk, DeskObject, Tools } from './types';
 	import Miniature from '../Miniature.svelte';
 
@@ -13,6 +14,8 @@
 		plan,
 		toPhoto,
 		objectAt,
+		sweeps = false,
+		edge,
 		onboard,
 		onshelf,
 		hint = $bindable(null),
@@ -25,6 +28,10 @@
 		toPhoto: (clientX: number, clientY: number) => [number, number];
 		/** Which object was originally at this point of the photo */
 		objectAt: (x: number, y: number) => DeskObject | null;
+		/** The desk is larger than the screen: a finger next to the things slides it */
+		sweeps?: boolean;
+		/** Something is being carried here: slides the desk along at the edge of the screen, and returns whether it moved */
+		edge?: (clientX: number, clientY: number, seconds: number) => boolean;
 		onboard: () => void;
 		onshelf: () => void;
 		/** The name of what is pointed at, and where it is in the photo */
@@ -180,8 +187,9 @@
 	};
 
 	/** A few pixels in the window, as a length in the photo */
-	const slack = (e: PointerEvent) => (e.pointerType === 'mouse' ? 8 : 20) * (toPhoto(1, 0)[0] - toPhoto(0, 0)[0]);
+	const slack = (e: { pointerType: string }) => (e.pointerType === 'mouse' ? 8 : 20) * (toPhoto(1, 0)[0] - toPhoto(0, 0)[0]);
 
+	let finger = { clientX: 0, clientY: 0, pointerType: 'mouse' };
 	let dropped = false;
 	function onpointerdown(e: PointerEvent) {
 		dropped = false;
@@ -194,12 +202,25 @@
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 	}
 
+	const slides = $derived(sweeps && !!grabbed?.moving);
+	$effect(() => {
+		if (slides) return everyFrame((seconds) => edge?.(finger.clientX, finger.clientY, seconds) && carry(finger));
+	});
+
 	function onpointermove(e: PointerEvent) {
 		const [x, y] = toPhoto(e.clientX, e.clientY);
 		if (!grabbed) {
+			if (e.pointerType === 'touch') return;
 			hovered = pick(x, y, slack(e))?.item.id ?? background(x, y);
 			return;
 		}
+		finger = { clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType };
+		carry(finger);
+	}
+
+	function carry(e: { clientX: number; clientY: number; pointerType: string }) {
+		if (!grabbed) return;
+		const [x, y] = toPhoto(e.clientX, e.clientY);
 		const { id, from, base } = grabbed;
 		// Just a click with a slight tremble; not a move
 		if (!grabbed.moving && Math.hypot(x - from[0], y - from[1]) < slack(e) / 2) return;
@@ -328,7 +349,8 @@
 <!-- The mouse drags; the keyboard uses the buttons below -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-	class={['reach', { grabbing: grabbed, can: hovered }]}
+	class={['reach', { grabbing: grabbed, can: hovered, sweeps }]}
+	{@attach keepsStill(() => grabbed !== null)}
 	{onpointerdown}
 	{onpointermove}
 	{onpointerup}
@@ -441,6 +463,9 @@
 		position: absolute;
 		inset: 0;
 		touch-action: none;
+	}
+	.reach.sweeps {
+		touch-action: pan-x pan-y pinch-zoom;
 	}
 	.reach.can {
 		cursor: grab;

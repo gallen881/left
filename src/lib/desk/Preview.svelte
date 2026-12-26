@@ -48,7 +48,7 @@
 	</svg>
 {/snippet}
 
-<Sheet bind:element={sheet} {side} small={c.type === 'lock'} accent={object.color} labelledby="preview-title">
+<Sheet bind:element={sheet} {side} small={c.type === 'lock'} accent={object.color} labelledby="preview-title" onpushed={onclose}>
 	{#if c.type === 'article'}
 		<h2 id="preview-title">{c.title}</h2>
 		<p class="byline">{c.date} {#if c.isDemo}<span class="demo-stamp">示範</span>{/if}</p>
