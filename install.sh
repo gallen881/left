@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Installs the desk blog on a Linux server, or updates it. Run with --help for the options.
+# Installs left, a blog on a desk, on a Linux server, or updates it. Run with --help for the options.
 set -euo pipefail
 umask 022
 
-NAME=desk-blog
+NAME=left
 PREFIX=/opt/$NAME          # the program, its own Node.js and its own Blender
 DATA=/var/lib/$NAME        # database, uploads and photos: the only folder to back up
 SETTINGS=/etc/$NAME.env
@@ -17,7 +17,7 @@ BLENDER_SHA256=1109ac2261edee8d1074283ddefc6f150a7590e1d6c73ac00144ce64cc81ffad
 
 usage() {
 	cat <<TEXT
-Installs the desk blog as a service that starts with the machine, reachable over plain HTTP.
+Installs left, a blog on a desk, as a service that starts with the machine, reachable over plain HTTP.
 Run it again from a newer copy of the code to update; posts, photos and settings are kept.
 
   sudo ./install.sh [options]
@@ -61,6 +61,13 @@ if [ "$(id -u)" != 0 ]; then
 	exec sudo -- bash "$0" ${args[@]+"${args[@]}"}
 fi
 
+# The name is a common word, so make sure that what is there is ours
+if [ -n "$(ls -A "$PREFIX" 2>/dev/null)" ] && [ ! -f "$PREFIX/node/.version" ]; then
+	die "$PREFIX is where the program goes, but something else is in it. If it is this code, move it, for example to /root/$NAME-code, and run install.sh there"
+fi
+account_home=$(getent passwd $NAME | cut -d: -f6) || true
+[ -z "$account_home" ] || [ "$account_home" = "$DATA" ] || die "this machine already has an account named $NAME, which the site needs for itself"
+
 setting() { if [ -f "$SETTINGS" ]; then sed -n "s/^$1=//p" "$SETTINGS" | tail -n 1; fi; }
 
 # Run something as the site's own account, with its own Node.js
@@ -93,7 +100,7 @@ has_owner() {
 }
 
 if [ $action = password ]; then
-	[ -f "$DATA/blog.db" ] && [ -d "$PREFIX/app" ] || die "the desk blog is not installed yet"
+	[ -f "$DATA/blog.db" ] && [ -d "$PREFIX/app" ] || die "$NAME is not installed yet"
 	ask_password
 	[ -n "$password" ] || die "a terminal is needed to type the password"
 	save_password
@@ -113,7 +120,7 @@ fi
 
 # ---------------------------------------------------------------- can it work here?
 SOURCE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
-grep -qs '"name": "desk-blog"' "$SOURCE/package.json" || die "keep install.sh in the folder with the rest of the code"
+grep -qs "\"name\": \"$NAME\"" "$SOURCE/package.json" || die "keep install.sh in the folder with the rest of the code"
 [ -d /run/systemd/system ] || die "this machine does not run systemd, which the installer needs to keep the site running"
 case $(uname -m) in
 	x86_64) arch=x64 node_sha=$NODE_SHA256_x64 ;;
@@ -258,7 +265,7 @@ fi
 
 if [ ! -f "$SETTINGS" ]; then
 	cat >"$SETTINGS" <<TEXT
-# Settings of the desk blog. After a change: systemctl restart $NAME
+# Settings of $NAME. After a change: systemctl restart $NAME
 PORT=$port
 HOST=0.0.0.0
 DATA_DIR=$DATA
@@ -304,7 +311,7 @@ SystemCallArchitectures=native"
 if [ "$port" -lt 1024 ]; then low_port=$'AmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE'; else low_port='CapabilityBoundingSet='; fi
 cat >"$UNITS/$NAME.service" <<TEXT
 [Unit]
-Description=Desk blog
+Description=left, a blog on a desk
 Wants=network-online.target
 After=network-online.target
 
@@ -320,7 +327,7 @@ WantedBy=multi-user.target
 TEXT
 cat >"$UNITS/$NAME-photo.service" <<TEXT
 [Unit]
-Description=Desk blog: take the photos of the desk
+Description=left: take the photos of the desk
 
 [Service]
 Type=oneshot
