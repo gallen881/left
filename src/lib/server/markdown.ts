@@ -39,13 +39,17 @@ export function noteHtml(md: string): string {
 	return sanitizeHtml(marked.parse(md.slice(0, 600), { async: false, gfm: true, breaks: true }), NOTE);
 }
 
-/** A plain text excerpt, for labels and aria-label. */
+const CODED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"' };
+
+/** A plain text excerpt, for labels and aria-label. It is text, not HTML: never put it on a page with @html. */
 export function plain(md: string, max = 60): string {
 	const html = marked.parse(md, { async: false });
 	const words = html.replace(/<img [^>]*?alt="([^"]*)"[^>]*>/g, '$1'); // Keep only the description of images
 	const text =
 		sanitizeHtml(words, { allowedTags: [], allowedAttributes: {} })
+			.replace(/&(amp|lt|gt|quot);/g, (_, name) => CODED[name])
 			.replace(/\s+/g, ' ')
 			.trim() || (words !== html ? '相片' : '');
-	return text.length > max ? `${text.slice(0, max)}…` : text;
+	const start = [...text.slice(0, max * 2 + 2)]; // Whole characters: an emoji is two units long and must not be cut in half
+	return start.length > max ? `${start.slice(0, max).join('')}…` : text;
 }
