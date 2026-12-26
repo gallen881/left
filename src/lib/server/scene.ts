@@ -1,0 +1,185 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { DECOR } from '#lib/desk/decor.ts';
+import { addToDesk, takeAway, type Item } from '#lib/desk/layout.ts';
+import { lightOf, TIMES, type Light, type LightChoice } from '#lib/desk/light.ts';
+import { isColor, paint } from '#lib/desk/looks.ts';
+import { DATA_DIR, db, schema } from './db';
+import { plain } from './markdown';
+
+export type ContentType = 'article' | 'essay' | 'album';
+export interface Ref {
+	type: ContentType;
+	id?: number;
+	slug?: string;
+}
+
+/** One thing in the scene file. Its looks (colour, material, size) belong to the owner and are kept as they are when saving. */
+export interface SceneObject {
+	id: string;
+	kind: Item['kind'];
+	/** Which piece of content it is; decorations have none */
+	ref?: Ref;
+	pos: [number, number];
+	rot: number;
+	on?: string;
+	size: number[];
+	cover?: { color: string; material: string };
+	paper?: { color: string };
+	[look: string]: unknown;
+}
+
+export interface Scene {
+	objects: SceneObject[];
+	/** Things put away in the drawer: they keep their looks, so the same book comes out again next time */
+	stored?: SceneObject[];
+	toolDrawer?: { tape?: string };
+	light: Light;
+	[section: string]: unknown;
+}
+
+const FILE = path.join(DATA_DIR, 'scene.json');
+
+/** The desk as the owner wants it now. If never touched, the clean starting desk. */
+export function readScene(): Scene {
+	return JSON.parse(readFileSync(existsSync(FILE) ? FILE : path.resolve('scene/default.json'), 'utf8'));
+}
+
+export function writeScene(scene: Scene) {
+	writeFileSync(`${FILE}.tmp`, JSON.stringify(scene, null, '\t'));
+	renameSync(`${FILE}.tmp`, FILE);
+}
+
+export const toItem = (o: SceneObject): Item => ({
+	id: o.id,
+	kind: o.kind,
+	size: o.size,
+	pos: o.pos,
+	rot: o.rot ?? 0,
+	on: o.on,
+	color: o.cover?.color ?? o.paper?.color ?? '#c8b38c'
+});
+
+export const sameRef = (ref: Ref | null | undefined, type: string, row: { id: number; slug?: string }) =>
+	ref?.type === type && (ref.id === row.id || (ref.slug !== undefined && ref.slug === row.slug));
+
+// The starting looks of new things; all of them can be changed later
+const COVERS = ['#7b8c78', '#b0634a', '#3f5468', '#c8b38c', '#7d6a86', '#4f7672'];
+const PAPERS = ['#f1e3a8', '#cfe3d6', '#f2cfc4', '#cfdcec'];
+
+/** Gives a piece that was never on the desk the form of a book, a sticky note or an album. */
+function draw(type: ContentType, row: { id: number; body?: string }): SceneObject {
+	const n = row.id;
+	const base = { id: `${type}-${n}`, ref: { type, id: n }, pos: [0, 0] as [number, number], rot: ((n * 37) % 21) - 10 };
+	if (type === 'essay') return { ...base, kind: 'sticky', size: [7.6, 7.6], paper: { color: PAPERS[n % PAPERS.length] } };
+	if (type === 'album') return { ...base, kind: 'album', size: [28, 22, 4.4], cover: { color: '#5a4a3f', material: 'linen' }, label: '#efe7d6' };
+	// The longer the article, the thicker the book
+	const thick = Math.min(4.6, 1.8 + (row.body?.length ?? 0) / 1500);
+	return {
+		...base,
+		kind: 'book',
+		size: [21 + (n % 4), 15 + (n % 3), Math.round(thick * 10) / 10],
+		cover: { color: COVERS[n % COVERS.length], material: 'cloth' }
+	};
+}
+
+/** The looks of all content: on the desk, put away in the drawer, or never on the desk yet. */
+export function catalog(scene: Scene) {
+	const entry = (type: ContentType, title: string, row: { id: number; slug?: string; body?: string }) => {
+		const placed = scene.objects.find((o) => sameRef(o.ref, type, row));
+		return { type, id: row.id, title, placed: !!placed, object: placed ?? scene.stored?.find((o) => sameRef(o.ref, type, row)) ?? draw(type, row) };
+	};
+	return [
+		...db.select().from(schema.articles).all().map((a) => entry('article', a.title, a)),
+		...db.select().from(schema.essays).all().map((e) => entry('essay', plain(e.body, 24), e)),
+		...db.select().from(schema.albums).all().map((a) => entry('album', a.title, a))
+	];
+}
+
+/** Everything in the decoration box: placed, put away (keeping any changed colour), or never taken out. */
+export const trinkets = (scene: Scene) =>
+	Object.entries(DECOR).map(([id, d]) => ({
+		title: d.name,
+		object: [...scene.objects, ...(scene.stored ?? [])].find((o) => o.id === id) ?? ({ id, kind: d.kind, pos: d.at, rot: d.rot, size: d.size, cover: d.look } as SceneObject)
+	}));
+
+/** Writes the owner's arrangement back to the scene file. Only positions and stacking are accepted; looks always come from the server. Returns an error message, or null on success. */
+export function arrange(wanted: unknown): string | null {
+	if (!Array.isArray(wanted) || wanted.length > 200) return '收到的擺法看不懂。';
+	const scene = readScene();
+	const known = new Map([...scene.objects, ...[...catalog(scene), ...trinkets(scene)].map((c) => c.object)].map((o) => [o.id, o]));
+	const next: SceneObject[] = [];
+	const seen = new Set<string>();
+	for (const w of wanted) {
+		const o = known.get(w?.id);
+		if (!o || seen.has(o.id)) return '有一樣東西已經不在了，請重新整理再試。';
+		if (!Array.isArray(w.pos) || w.pos.length !== 2 || !w.pos.every((v: unknown) => typeof v === 'number' && Math.abs(v) <= 130)) return '有一樣東西的位置不對。';
+		seen.add(o.id);
+		const { on: _, ...look } = o;
+		next.push({ ...look, pos: [w.pos[0], w.pos[1]], ...(w.on ? { on: String(w.on) } : {}) } as SceneObject);
+	}
+	const byId = new Map(next.map((o) => [o.id, o]));
+	for (const o of next) {
+		let hops = 0;
+		for (let at: SceneObject | undefined = o; at?.on; at = byId.get(at.on)) if (!byId.has(at.on) || at.on in DECOR || ++hops > next.length) return '東西疊的順序不對。';
+	}
+	const put = scene.objects.filter((o) => !seen.has(o.id)).map(({ on: _, ...o }) => o as SceneObject);
+	scene.stored = [...(scene.stored ?? []).filter((o) => !seen.has(o.id) && !put.some((p) => p.id === o.id)), ...put];
+	scene.objects = next;
+	writeScene(scene);
+	return null;
+}
+
+/** Changes colours and materials, or the light. Writes only what was sent. Returns an error message, or null on success. */
+export function redecorate({ looks, light }: { looks?: unknown; light?: unknown }): string | null {
+	if (looks === undefined && light === undefined) return '沒有收到要改的顏色或光。';
+	const scene = readScene();
+	if (looks !== undefined && !paint(scene, looks)) return '有一樣東西已經不在了，請重新整理再試。';
+	if (light !== undefined) {
+		const { time, blind, lamp, lampColor } = (light ?? {}) as Partial<LightChoice>;
+		const part = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 1;
+		if (!time || !TIMES.includes(time) || !part(blind) || !part(lamp) || !isColor(lampColor)) return '收到的光看不懂。';
+		scene.light = lightOf({ time, blind, lamp, lampColor });
+	}
+	writeScene(scene);
+	return null;
+}
+
+/** The kinds for which the desk has no room left. */
+export function deskIsFullFor(): ContentType[] {
+	const items = readScene().objects.map(toItem);
+	return (['article', 'essay', 'album'] as const).filter((type) => !addToDesk(items, toItem(draw(type, { id: 0 }))));
+}
+
+/** Puts a newly written piece on the desk. If there is really no room it stays in the drawer, and this returns false. */
+export function putOnDesk(type: ContentType, id: number): boolean {
+	const scene = readScene();
+	const found = catalog(scene).find((c) => c.type === type && c.id === id);
+	if (!found || found.placed) return false;
+	const spot = addToDesk(scene.objects.map(toItem), toItem(found.object))?.at(-1);
+	if (!spot) return false;
+	const { on: _, ...look } = found.object;
+	scene.objects.push({ ...look, pos: spot.pos, ...(spot.on ? { on: spot.on } : {}) } as SceneObject);
+	scene.stored = scene.stored?.filter((o) => o.id !== found.object.id);
+	writeScene(scene);
+	return true;
+}
+
+/** The looks of torn-up content are not kept; things stacked on it drop down. Returns whether it was on the desk. */
+export function removeLook(type: ContentType, row: { id: number; slug?: string }): boolean {
+	const scene = readScene();
+	const isIt = (o: SceneObject) => sameRef(o.ref, type, row);
+	const placed = scene.objects.find(isIt);
+	const kept = (scene.stored ?? []).filter((o) => !isIt(o));
+	if (!placed && kept.length === (scene.stored ?? []).length) return false;
+	scene.stored = kept;
+	if (placed) {
+		const left = new Map(takeAway(scene.objects.map(toItem), placed.id).map((i) => [i.id, i]));
+		scene.objects = scene.objects.flatMap(({ on: _, ...look }) => {
+			const spot = left.get(look.id as string);
+			return spot ? [{ ...look, pos: spot.pos, ...(spot.on ? { on: spot.on } : {}) } as SceneObject] : [];
+		});
+	}
+	writeScene(scene);
+	return !!placed;
+}

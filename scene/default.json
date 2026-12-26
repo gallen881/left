@@ -1,0 +1,280 @@
+{
+	"version": 1,
+	"note": "The starting desk: clean, with no theme. Positions are in real-world cm, with the origin on the floor below the middle of the desk's front; x to the right, y towards the back (the wall), z up.",
+	"light": {
+		"preset": "morning",
+		"sun": {
+			"color": "#fff0de",
+			"strength": 4.8,
+			"azimuth": 22,
+			"elevation": 30,
+			"softness": 1.2
+		},
+		"window": {
+			"color": "#fff3e2",
+			"power": 0.2
+		},
+		"fill": {
+			"color": "#eef3ff",
+			"power": 0.11
+		},
+		"ambient": {
+			"color": "#e4ecf2",
+			"strength": 0.05
+		},
+		"lamp": null,
+		"exposure": 0.2
+	},
+	"room": {
+		"wall": {
+			"color": "#e6e3dd",
+			"material": "plaster"
+		},
+		"floor": {
+			"color": "#8f6b4c",
+			"material": "oak"
+		}
+	},
+	"desk": {
+		"top": {
+			"color": "#c8a47a",
+			"material": "oak"
+		},
+		"drawers": {
+			"color": "#cfae86",
+			"material": "oak"
+		},
+		"knobs": {
+			"color": "#b88a4e",
+			"material": "brass"
+		},
+		"drawerOpen": 22
+	},
+	"toolDrawer": {
+		"lock": "#c79a4b",
+		"lining": {
+			"color": "#56675f",
+			"material": "cloth"
+		},
+		"tape": "#8fb3a6",
+		"open": 31
+	},
+	"board": {
+		"frame": {
+			"color": "#b58c61",
+			"material": "oak"
+		},
+		"surface": {
+			"color": "#c39a6b",
+			"material": "cork"
+		}
+	},
+	"drawer": {
+		"contents": [
+			{
+				"kind": "envelope",
+				"color": "#eee6d6",
+				"pos": [
+					-10,
+					-8
+				],
+				"rot": 8
+			},
+			{
+				"kind": "envelope",
+				"color": "#d9e1e6",
+				"pos": [
+					2,
+					-12
+				],
+				"rot": -5
+			},
+			{
+				"kind": "paper",
+				"color": "#f3efe6",
+				"pos": [
+					12,
+					-6
+				],
+				"rot": 14
+			}
+		]
+	},
+	"objects": [
+		{
+			"id": "book-1",
+			"kind": "book",
+			"ref": {
+				"type": "article",
+				"slug": "how-this-desk-works"
+			},
+			"pos": [
+				-36,
+				26
+			],
+			"rot": 4,
+			"size": [
+				24,
+				17,
+				3.4
+			],
+			"cover": {
+				"color": "#7b8c78",
+				"material": "cloth"
+			}
+		},
+		{
+			"id": "book-2",
+			"kind": "book",
+			"ref": {
+				"type": "article",
+				"slug": "how-the-desk-is-photographed"
+			},
+			"on": "book-1",
+			"pos": [
+				1,
+				-0.5
+			],
+			"rot": -7,
+			"size": [
+				22,
+				16,
+				3.0
+			],
+			"cover": {
+				"color": "#b0634a",
+				"material": "cloth"
+			}
+		},
+		{
+			"id": "book-3",
+			"kind": "book",
+			"ref": {
+				"type": "article",
+				"slug": "board-rules"
+			},
+			"on": "book-2",
+			"pos": [
+				-1.5,
+				0.9
+			],
+			"rot": 10,
+			"size": [
+				23,
+				15.5,
+				3.6
+			],
+			"cover": {
+				"color": "#3f5468",
+				"material": "cloth"
+			}
+		},
+		{
+			"id": "book-4",
+			"kind": "book",
+			"ref": {
+				"type": "article",
+				"slug": "typesetting-test"
+			},
+			"pos": [
+				-10,
+				16
+			],
+			"rot": -14,
+			"size": [
+				21,
+				15,
+				3.0
+			],
+			"cover": {
+				"color": "#c8b38c",
+				"material": "cloth"
+			},
+			"ribbon": "#9b3b34"
+		},
+		{
+			"id": "album-1",
+			"kind": "album",
+			"ref": {
+				"type": "album",
+				"slug": "other-moods"
+			},
+			"pos": [
+				18,
+				26
+			],
+			"rot": 9,
+			"size": [
+				28,
+				22,
+				4.4
+			],
+			"cover": {
+				"color": "#5a4a3f",
+				"material": "linen"
+			},
+			"label": "#efe7d6"
+		},
+		{
+			"id": "sticky-1",
+			"kind": "sticky",
+			"ref": {
+				"type": "essay",
+				"id": 1
+			},
+			"pos": [
+				42,
+				12
+			],
+			"rot": -10,
+			"size": [
+				7.6,
+				7.6
+			],
+			"paper": {
+				"color": "#f1e3a8"
+			}
+		},
+		{
+			"id": "sticky-2",
+			"kind": "sticky",
+			"ref": {
+				"type": "essay",
+				"id": 2
+			},
+			"on": "sticky-1",
+			"pos": [
+				5,
+				6
+			],
+			"rot": 16,
+			"size": [
+				7.6,
+				7.6
+			],
+			"paper": {
+				"color": "#cfe3d6"
+			}
+		},
+		{
+			"id": "sticky-3",
+			"kind": "sticky",
+			"ref": {
+				"type": "essay",
+				"id": 3
+			},
+			"pos": [
+				40,
+				24
+			],
+			"rot": 18,
+			"size": [
+				7.6,
+				7.6
+			],
+			"paper": {
+				"color": "#f2cfc4"
+			}
+		}
+	]
+}

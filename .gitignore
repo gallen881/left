@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+
+# Build output
+/build/
+/.svelte-kit/
+.output/
+.vercel/
+.netlify/
+.wrangler/
+.cloudflare/
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+# Runtime data: database, uploads, rendered photos
+/data/
+/static/renders/
+
+# Secrets
+.env
+.env.*
+!.env.example
+!.env.test
+
+# Python and Blender leftovers
+__pycache__/
+*.py[cod]
+*.blend[0-9]*
+
+# Development documents and design material stay on this machine.
+# The demo photos are the exception: scripts/seed-demo.mjs needs them.
+*.md
+/.impeccable/
+/design/*
+!/design/demo-photos/
+/design/demo-photos/*
+!/design/demo-photos/*.webp
+
+# Personal settings, editors, OS
+/.claude/
+.idea/
+.vscode/
+*.log
+*.swp
+.DS_Store
+Thumbs.db

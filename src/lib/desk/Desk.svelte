@@ -1,0 +1,1100 @@
+<script lang="ts">
+	// The home page: one pre-rendered photo of a miniature desk, plus the exact outline of every object.
+	// The mouse uses the hit map to tell what it points at; the keyboard walks through the objects with invisible buttons on the photo.
+	import { onMount, tick } from 'svelte';
+	import { goto, refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import BoardNotes from './BoardNotes.svelte';
+	import { Arrangement } from './arrangement.svelte';
+	import NoteCloseup from './NoteCloseup.svelte';
+	import NotePad from './NotePad.svelte';
+	import NoteWriter from './NoteWriter.svelte';
+	import { blankNote } from './notes';
+	import OwnerSlip from './OwnerSlip.svelte';
+	import Preview from './Preview.svelte';
+	import type { Studio } from './studio.svelte';
+	import Tape from './Tape.svelte';
+	import Sketch from '../Sketch.svelte';
+	import { fit, fitTransform, lerpQuad, mapPoint, onScreen, planeToQuad, warp } from './geometry';
+	import type { Desk, DeskObject, PhotoStatus, ToolName } from './types';
+
+	let { desk, initialView = 'desk' }: { desk: Desk; initialView?: 'desk' | 'board' } = $props();
+
+	const UNIT = 10; // px per cm on the board plane
+	const W = $derived(desk.size[0]);
+	const H = $derived(desk.size[1]);
+
+	let vw = $state(0);
+	let vh = $state(0);
+	// svelte-ignore state_referenced_locally
+	let view = $state<'desk' | 'board'>(initialView); // only the starting view: later changes come from the URL
+	let moving = $state(false);
+	let hovered = $state<string | null>(null);
+	let focused = $state<string | null>(null);
+	let opened = $state<DeskObject | null>(null);
+	// The photo is visible right away in the page the server sends; only if it is still loading when the browser takes over does it develop after loading
+	let deskLoaded = $state(true);
+	let boardLoaded = $state(true);
+	let deskPhoto = $state<HTMLImageElement>();
+	let boardPhoto = $state<HTMLImageElement>();
+	let intro = $state(false);
+	let pushedBoard = false;
+
+	let deskStage = $state<HTMLElement>();
+	let boardStage = $state<HTMLElement>();
+	let buttons = $state<Record<string, HTMLButtonElement>>({});
+
+	// What must stay in view: in the whole view, everything on the desk (with the board and the drawers) plus a small margin; in the close-up, the cork plus a border.
+	const keepDesk = $derived.by<[number, number, number, number]>(() => {
+		const b = desk.objects.map((o) => o.bbox);
+		const pad = 0.025 * (desk.frame[2] - desk.frame[0]);
+		return [
+			Math.min(...b.map((r) => r[0])) - pad,
+			Math.min(...b.map((r) => r[1])) - pad,
+			Math.max(...b.map((r) => r[2])) + pad,
+			Math.max(...b.map((r) => r[3])) + pad
+		];
+	});
+	const keepBoard = $derived.by<[number, number, number, number]>(() => {
+		const q = desk.board.boardQuad;
+		const pad = 0.05 * (q[1][0] - q[0][0]);
+		return [Math.min(q[0][0], q[3][0]) - pad, Math.min(q[0][1], q[1][1]) - pad, Math.max(q[1][0], q[2][0]) + pad, Math.max(q[2][1], q[3][1]) + pad];
+	});
+	const view0 = $derived<[number, number]>([vw || desk.frame[2] - desk.frame[0], vh || desk.frame[3] - desk.frame[1]]);
+	const deskFit = $derived(fit(view0[0], view0[1], W, H, desk.frame, keepDesk));
+	const boardFit = $derived(fit(view0[0], view0[1], W, H, desk.frame, keepBoard));
+	// When the photo does not fill the window, its edges are feathered into an enlarged, blurred copy of itself behind
+	const feather = (f: { scale: number }) => ({
+		'feather-x': W * f.scale < view0[0] - 1,
+		'feather-y': H * f.scale < view0[1] - 1
+	});
+
+	// Keyboard order: books first (the main action), then albums, sticky notes and drawers, and the board last
+	const ORDER = ['book', 'album', 'sticky', 'drawer', 'tools', 'tool', 'envelope', 'board'];
+	const all = $derived([...desk.objects, ...(desk.tools?.objects ?? [])]);
+	const ordered = $derived(
+		[...all].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.centroid[1] - b.centroid[1])
+	);
+	const decor = $derived(desk.tools?.decor ?? []);
+	const byIndex = $derived(new Map([...all, ...decor].map((o) => [o.index, o])));
+	const boardObject = $derived(desk.objects.find((o) => o.kind === 'board'));
+	const active = $derived(all.find((o) => o.id === (focused ?? hovered)) ?? null);
+	const photoSet = (v: 'desk' | 'board') =>
+		`image-set(url("${desk.base}${desk[v].avif}") type("image/avif"), url("${desk.base}${desk[v].webp}") type("image/webp"))`;
+
+	// ------------------------------------------------------------ hit-testing
+	let hit: { data: Uint8ClampedArray; w: number; h: number } | null = null;
+
+	onMount(() => {
+		if (deskPhoto && !deskPhoto.complete) deskLoaded = false;
+		else deskShown();
+		if (boardPhoto && !boardPhoto.complete) boardLoaded = false;
+		draft.name = localStorage.getItem('note-name') ?? '';
+	});
+
+	// The hit map changes too when the drawer opens or a new photo arrives
+	$effect(() => {
+		const img = new Image();
+		let current = true;
+		img.src = desk.base + (desk.tools?.hit ?? desk.hit.image);
+		img.decode().then(() => {
+			if (!current) return;
+			const c = document.createElement('canvas');
+			c.width = img.naturalWidth;
+			c.height = img.naturalHeight;
+			const ctx = c.getContext('2d', { willReadFrequently: true });
+			if (!ctx) return;
+			ctx.drawImage(img, 0, 0);
+			hit = { data: ctx.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+		});
+		return () => (current = false);
+	});
+
+	function indexAt(hx: number, hy: number): number {
+		if (!hit || hx < 0 || hy < 0 || hx >= hit.w || hy >= hit.h) return 0;
+		const p = (hy * hit.w + hx) * 4;
+		const r = hit.data[p];
+		const g = hit.data[p + 1];
+		if (r < 4 && g < 4) return 0;
+		return Math.round((r - 8) / 16) + 16 * Math.round((g - 8) / 16);
+	}
+
+	const toPhoto = (clientX: number, clientY: number): [number, number] => [(clientX - deskFit.x) / deskFit.scale, (clientY - deskFit.y) / deskFit.scale];
+
+	/** Which object is at this point of the photo; small things (sticky notes) get a few pixels of tolerance. */
+	function objectAt(x: number, y: number): DeskObject | null {
+		const hx = Math.floor(x / desk.hit.scale);
+		const hy = Math.floor(y / desk.hit.scale);
+		let n = indexAt(hx, hy);
+		for (let r = 1; !n && r <= 3; r++) {
+			for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) {
+				n = indexAt(hx + dx, hy + dy);
+				if (n) break;
+			}
+		}
+		return byIndex.get(n) ?? null;
+	}
+
+	function onpointermove(e: PointerEvent) {
+		if (view !== 'desk' || moving || busy) return;
+		const o = objectAt(...toPhoto(e.clientX, e.clientY));
+		hovered = o && o.content.type !== 'decor' ? o.id : null; // Decorations are only for looks and do not react to the pointer
+	}
+
+	function onclick(e: MouseEvent) {
+		if (view !== 'desk' || moving || busy) return;
+		const o = objectAt(...toPhoto(e.clientX, e.clientY));
+		if (o && o.content.type !== 'decor') open(o);
+		else opened = null;
+	}
+
+	// ------------------------------------------------------------ open / preview
+	function open(o: DeskObject) {
+		if (o.kind === 'board') {
+			opened = null;
+			enterBoard();
+			return;
+		}
+		if (o.content.type === 'tool') {
+			opened = null;
+			use(o.content.tool);
+			return;
+		}
+		opened = opened?.id === o.id ? null : o;
+	}
+
+	function closePreview() {
+		const id = opened?.id;
+		opened = null;
+		if (id) buttons[id]?.focus({ preventScroll: true });
+	}
+
+	// ------------------------------------------------------------ the owner's drawer
+	let plan = $state.raw<Arrangement | null>(null); // Set while the tape is in hand
+	let studio = $state.raw<Studio | null>(null); // Set while the brush or the light bulb is in hand
+	/** The decoration box is open: things can be moved as with the tape, and there is also the box */
+	let boxOpen = $state(false);
+	const busy = $derived(!!plan || !!studio);
+	/** The code for the paint and light tools: fetched as soon as the drawer opens, so there is no wait when they are picked up */
+	let kit = $state.raw<typeof import('./retouching') | null>(null);
+	const unpack = async () => (kit ??= await import('./retouching'));
+	$effect(() => {
+		if (desk.tools) unpack().catch(() => {}); // If the download failed, picking up the tool tries again
+	});
+	/** Which surface the brush is changing, and on which side the tracing paper goes */
+	let picked = $state<string | null>(null);
+	let pickedSide = $state<'left' | 'right'>('right');
+	let lastPicked = $state('desk.top');
+	/** The colour the notes take on while the light changes */
+	let paper = $state<string | null>(null);
+	let hint = $state<{ text: string; x: number; y: number } | null>(null);
+	let sliding = $state(false); // Just unlocked; the drawer is sliding open
+	let trouble = $state('');
+	let saving = $state(false);
+	/** With the tape in hand, which part of the photo beckons: the drawer can take things, notes can be moved on the board */
+	let beckon = $state<{ drawer?: 'ready' | 'over'; board?: 'over'; unhung?: boolean }>({});
+	/** The progress of the photo as last asked, newer than the page data */
+	let polled = $state.raw<PhotoStatus | null>(null);
+	let arrived = $state(false); // A new photo was just put in place
+
+	async function call(method: string, path: string, body?: unknown): Promise<Response | null> {
+		trouble = '';
+		try {
+			const res = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+			if (res.ok) return res;
+			trouble = (await res.json().catch(() => null))?.message ?? '沒有成功，請再試一次。';
+			if (res.status === 403) {
+				// The login expired: the drawer has locked itself, so put the tape down too instead of getting stuck arranging things
+				await refreshAll();
+				plan = studio = opened = hint = picked = null;
+				boxOpen = false;
+				beckon = {};
+			}
+		} catch {
+			trouble = '連不上伺服器，請再試一次。';
+		}
+		return null;
+	}
+
+	async function onunlock() {
+		sliding = true;
+		await refreshAll();
+		opened = null;
+		trouble = '';
+		await tick();
+		const first = desk.tools?.objects[0];
+		if (first) buttons[first.id]?.focus({ preventScroll: true });
+	}
+
+	async function use(tool: ToolName) {
+		hovered = null;
+		if (tool === 'write') goto('/write');
+		else if (tool === 'tape' && desk.tools) plan = new Arrangement(desk.tools);
+		else if (tool === 'decor' && desk.tools) {
+			trouble = '';
+			if (!(await unpack().catch(() => null))) return void (trouble = '連不上伺服器，請再試一次。');
+			if (busy || !desk.tools) return;
+			plan = new Arrangement(desk.tools);
+			boxOpen = true;
+		}
+		else if ((tool === 'paint' || tool === 'light') && desk.tools?.studio) {
+			trouble = '';
+			const ready = await unpack().catch(() => null);
+			if (!ready) return void (trouble = '連不上伺服器，請再試一次。');
+			if (busy || !desk.tools?.studio) return; // Meanwhile another tool was picked up, or the drawer was locked
+			studio = new ready.Studio(tool, desk.tools.studio.now);
+			// Picking up the brush opens the samples for the desk first: seeing them shows what can be changed
+			if (tool === 'paint') pick('desk.top', 0);
+		}
+		else if (tool === 'lock' && (await call('POST', '/tools/lock'))) {
+			focused = null;
+			sliding = false;
+			await refreshAll();
+			await tick();
+			buttons.tools?.focus({ preventScroll: true });
+		}
+	}
+
+	async function putDown() {
+		const tool = studio?.tool ?? (boxOpen ? 'decor' : 'tape');
+		plan = studio = opened = hint = picked = paper = null;
+		boxOpen = false;
+		beckon = {};
+		await tick();
+		buttons[`tool-${tool}`]?.focus({ preventScroll: true });
+	}
+
+	function pick(id: string, x: number) {
+		if (picked === id) return stopPicking();
+		// The tracing paper must not cover what is being changed
+		const box = [...desk.objects, ...decor].find((o) => o.id === id)?.bbox;
+		pickedSide = (box ? (box[0] + box[2]) / 2 : x) > W * 0.55 ? 'left' : 'right';
+		picked = lastPicked = id;
+	}
+
+	function stopPicking() {
+		const id = picked;
+		picked = null;
+		focusOn(`[data-surface="${id}"]`);
+	}
+
+	/** The titles of books, albums and sticky notes */
+	const nameOf = (id: string) => kit?.PLACES[id]?.name ?? kit?.DECOR[id]?.name ?? desk.objects.find((o) => o.id === id)?.label ?? '';
+
+	async function saveStudio() {
+		if (!studio || saving) return;
+		if (studio.changed) {
+			saving = true;
+			const saved = await call('PUT', '/tools/look', studio.body);
+			if (saved) await refreshAll();
+			saving = false;
+			if (!saved) return;
+		}
+		await putDown();
+	}
+
+	async function saveArrangement() {
+		if (!plan || saving) return;
+		if (plan.changed) {
+			saving = true;
+			const objects = plan.items.map(({ id, pos, on }) => ({ id, pos, on }));
+			const saved = await call('PUT', '/tools/arrange', { objects });
+			if (saved) await refreshAll();
+			saving = false;
+			if (!saved) return; // The desk is still as it was arranged, so the button can be pressed again
+		}
+		await putDown();
+	}
+
+	async function retake() {
+		if (await call('POST', '/tools/photo')) await refreshAll();
+	}
+
+	// While a new photo is being taken, ask now and then whether it is done, and swap it in when it is
+	$effect(() => {
+		if (desk.tools?.photo.state !== 'shooting') return;
+		const { version } = desk.tools.photo;
+		const timer = setInterval(async () => {
+			const res = await fetch('/tools/photo').catch(() => null);
+			if (!res) return;
+			const now: PhotoStatus | null = res.ok ? await res.json() : null;
+			if (now?.state === 'shooting' && now.version === version) polled = now;
+			else if (!busy) {
+				await refreshAll();
+				if (now?.state === 'fresh') {
+					arrived = true;
+					setTimeout(() => (arrived = false), 7000);
+				}
+			}
+		}, 15_000);
+		return () => {
+			clearInterval(timer);
+			polled = null;
+		};
+	});
+
+	// ------------------------------------------------------------ notes on the board
+	/** Notes that were moved use these positions until the server's data returns; n is the order of moving, later ones on top */
+	let movedNotes = $state<Record<number, { x: number; y: number; n: number }>>({});
+	let moves = 0;
+	const savedSpots: Record<number, { x: number; y: number; n: number }> = {};
+	const saveTimers: Record<number, ReturnType<typeof setTimeout>> = {};
+	const notes = $derived(desk.notes.map((n) => ({ ...n, ...movedNotes[n.id] })));
+	/** A half-written note: still there after putting it away and opening it again */
+	let draft = $state(blankNote());
+	let writing = $state(false);
+	let near = $state<number | null>(null); // Which note is being looked at up close
+	let landed = $state<number | null>(null); // Just put up
+	let sent = $state(false); // A photo was just handed to the owner
+	const nearNote = $derived(notes.find((n) => n.id === near) ?? null);
+	let freshAt = Date.now();
+
+	/** Ask the server for the latest board */
+	async function freshen() {
+		await refreshAll();
+		freshAt = Date.now();
+		movedNotes = {};
+	}
+
+	function moveNote(id: number, x: number, y: number, settled: boolean) {
+		movedNotes[id] = { x, y, n: ++moves };
+		clearTimeout(saveTimers[id]);
+		saveTimers[id] = setTimeout(() => saveSpot(id), settled ? 0 : 500);
+	}
+
+	async function saveSpot(id: number) {
+		const spot = movedNotes[id];
+		if (!spot) return;
+		if (await call('PATCH', `/notes/${id}`, { x: spot.x, y: spot.y })) savedSpots[id] = spot;
+		else if (savedSpots[id]) movedNotes[id] = savedSpots[id];
+		else delete movedNotes[id];
+	}
+
+	const focusOn = async (selector: string) => {
+		await tick();
+		document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+	};
+
+	function write() {
+		near = null;
+		writing = true;
+	}
+
+	function stopWriting() {
+		writing = false;
+		focusOn('#note-pad');
+	}
+
+	async function onposted({ id, waiting }: { id: number; waiting: boolean }) {
+		localStorage.setItem('note-name', draft.name);
+		if (draft.photo) URL.revokeObjectURL(draft.photo.url);
+		draft = { ...blankNote(draft.name), color: draft.color };
+		writing = false;
+		trouble = '';
+		if (waiting) {
+			sent = true;
+			setTimeout(() => (sent = false), 5000);
+			return;
+		}
+		await freshen();
+		landed = id;
+		setTimeout(() => (landed = null), 1200);
+		focusOn(`[data-note="${id}"]`);
+	}
+
+	function putNear() {
+		const id = near;
+		near = null;
+		focusOn(`[data-note="${id}"]`);
+	}
+
+	const removeNote = async (id: number) => !!(await call('DELETE', `/tools/notes/${id}`));
+
+	async function putUp(id: number) {
+		await call('POST', `/tools/notes/${id}`);
+		await freshen();
+	}
+
+	async function putNotesBack() {
+		if (await call('POST', '/tools/notes/back')) await freshen();
+	}
+
+	const boardPlane = $derived<[[number, number], [number, number], [number, number], [number, number]]>([[0, 0], [desk.boardSize[0], 0], [desk.boardSize[0], desk.boardSize[1]], [0, desk.boardSize[1]]]);
+	const toBoard = (clientX: number, clientY: number) => mapPoint(onScreen(desk.board.boardQuad, boardFit), boardPlane, [clientX, clientY]);
+
+	const previewSide = $derived(opened && opened.centroid[0] > W * 0.55 ? 'left' : 'right');
+
+	// ------------------------------------------------------------ desk <-> board
+	const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+	function enterBoard() {
+		pushedBoard = true;
+		goto('/board', { state: { view: 'board' }, shallow: true });
+	}
+
+	function leaveBoard() {
+		if (pushedBoard) {
+			pushedBoard = false;
+			history.back();
+		} else {
+			goto('/', { state: { view: 'desk' }, shallow: true });
+		}
+	}
+
+	$effect(() => {
+		const target = page.state.view ?? (location.pathname.startsWith('/board') ? 'board' : 'desk');
+		if (target !== view) go(target);
+	});
+
+	// The transition: in every frame the board in both photos is aligned to the same quadrilateral on screen,
+	// which moves from its place in the whole view to its place in the close-up. Halfway, one fades out and the other fades in, like a camera pushing in and refocusing.
+	async function go(target: 'desk' | 'board') {
+		if (!deskStage || !boardStage) {
+			view = target;
+			return;
+		}
+		const toBoard = target === 'board';
+		hovered = near = null;
+		writing = false;
+		moving = true;
+		view = target;
+		document.title = toBoard ? '布告欄・書桌' : '書桌';
+		await tick();
+		const ds = deskStage;
+		const bs = boardStage;
+		const closeUp = onScreen(desk.board.boardQuad, boardFit);
+		const wide = onScreen(desk.desk.boardQuad, deskFit);
+		const quick = reduceMotion();
+		const duration = quick ? 240 : 950;
+		const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+		const smooth = (a: number, b: number, t: number) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+		for (const s of [ds, bs]) s.style.visibility = 'visible';
+		await new Promise<void>((done) => {
+			const t0 = performance.now();
+			const frame = (now: number) => {
+				const raw = Math.min(1, (now - t0) / duration);
+				const p = toBoard ? raw : 1 - raw; // 0 = desk, 1 = board
+				if (quick) {
+					ds.style.opacity = String(1 - p);
+					bs.style.opacity = String(p);
+				} else {
+					const q = lerpQuad(wide, closeUp, ease(p));
+					ds.style.transform = warp(desk.desk.boardQuad, q);
+					bs.style.transform = warp(desk.board.boardQuad, q);
+					bs.style.opacity = String(smooth(0.3, 0.75, p));
+					ds.style.opacity = String(1 - smooth(0.7, 0.95, p));
+				}
+				if (raw < 1) requestAnimationFrame(frame);
+				else done();
+			};
+			requestAnimationFrame(frame);
+		});
+		for (const s of [ds, bs]) {
+			s.style.removeProperty('visibility');
+			s.style.removeProperty('opacity');
+		}
+		ds.style.transform = fitTransform(deskFit);
+		bs.style.transform = fitTransform(boardFit);
+		moving = false;
+		await tick();
+		if (toBoard) {
+			document.getElementById('board-back')?.focus({ preventScroll: true });
+			if (Date.now() - freshAt > 20_000) freshen(); // Someone may have put up new notes while the desk was in view
+		}
+		else if (boardObject) buttons[boardObject.id]?.focus({ preventScroll: true });
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key !== 'Escape') return;
+		if (opened) closePreview();
+		else if (writing) stopWriting();
+		else if (near !== null) putNear();
+		else if (view === 'board' && !moving) leaveBoard();
+		else if (picked) stopPicking();
+		else if (plan ? !plan.changed : studio && !studio.changed) putDown();
+	}
+
+	// ------------------------------------------------------------ first load
+	let introPlayed = false;
+	function deskShown() {
+		deskLoaded = true;
+		if (view === 'desk' && !introPlayed) {
+			introPlayed = true;
+			intro = true;
+			setTimeout(() => (intro = false), 1700);
+		}
+	}
+
+	// Labels go above the object, or below when there is no room above.
+	const tag = $derived.by(() => {
+		if (view !== 'desk' || moving) return null;
+		const at = busy ? hint && { text: hint.text, bbox: [hint.x, hint.y, hint.x, hint.y + 40] } : active && { text: active.label, bbox: active.bbox };
+		if (!at) return null;
+		const [x0, y0, x1, y1] = at.bbox;
+		const cx = deskFit.x + ((x0 + x1) / 2) * deskFit.scale;
+		const top = deskFit.y + y0 * deskFit.scale;
+		const bottom = deskFit.y + y1 * deskFit.scale;
+		const above = top > 70;
+		return {
+			text: at.text,
+			x: Math.min(Math.max(cx, 120), (vw || W) - 120),
+			y: above ? top - 12 : bottom + 12,
+			above
+		};
+	});
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="room" bind:clientWidth={vw} bind:clientHeight={vh}>
+	<h1 class="visually-hidden">書桌</h1>
+	<p class="visually-hidden">
+		這個網站是一張書桌。書是文章，相簿是相簿，便利貼是隨筆，抽屜裡是收起來的舊東西，上方的布告欄是留言板。
+		用 Tab 鍵走過桌上的東西，按 Enter 先看預覽。
+	</p>
+
+	<!-- Where the photo does not fill the window, continue with the colour of its edge -->
+	{#each ['desk', 'board'] as const as v}
+		{const e = $derived(desk[v].edges)}
+		<div
+			class={['backdrop', { hidden: (view === 'board') !== (v === 'board') }]}
+			style:background-image="linear-gradient(90deg, {e.left}, {e.right}), linear-gradient(180deg, {e.top}, {e.bottom})"
+			style:background-blend-mode="soft-light"
+		></div>
+	{/each}
+
+	<!-- Whole view: what the mouse points at is decided by the object index image rendered with the photo -->
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div
+		class={["stage", "desk-stage", feather(deskFit), { away: view !== 'desk' && !moving, moving, developed: deskLoaded, pointing: hovered !== null }]}
+		bind:this={deskStage}
+		{onpointermove}
+		onpointerleave={() => (hovered = null)}
+		{onclick}
+		style:width="{W}px"
+		style:height="{H}px"
+		style:transform={fitTransform(deskFit)}
+		inert={view !== 'desk'}
+	>
+		<img class="lqip" src={desk.desk.lqip} alt="" aria-hidden="true" />
+		<picture>
+			<source srcset="{desk.base}{desk.desk.avif}" type="image/avif" />
+			<img
+				class={["photo", { ready: deskLoaded }]}
+				bind:this={deskPhoto}
+				src="{desk.base}{desk.desk.webp}"
+				width={W}
+				height={H}
+				alt="早晨窗光下的一張木頭書桌，上方牆上掛著軟木布告欄"
+				fetchpriority="high"
+				onload={deskShown}
+			/>
+		</picture>
+
+		{#if desk.tools}
+			{const t = $derived(desk.tools)}
+			<picture>
+				<source srcset="{desk.base}{t.avif}" type="image/avif" />
+				<img
+					class={['pulled', { sliding }]}
+					src="{desk.base}{t.webp}"
+					style:left="{t.box[0]}px"
+					style:top="{t.box[1]}px"
+					width={t.box[2] - t.box[0]}
+					height={t.box[3] - t.box[1]}
+					alt="左邊的抽屜拉開了，裡面有紙筆、一捲紙膠帶、一罐油漆和刷子、一顆燈泡、一盒擺飾、信封和打開的鎖"
+				/>
+			</picture>
+		{/if}
+
+		{#if kit && studio && desk.tools}
+			<kit.Retouch
+				{desk}
+				tools={desk.tools}
+				{studio}
+				{toPhoto}
+				name={nameOf}
+				{picked}
+				bind:hint
+				bind:paper
+				onpick={pick}
+				onfail={() => {
+					putDown();
+					trouble = '這個瀏覽器沒辦法預覽，請換一個瀏覽器。';
+				}}
+			/>
+		{/if}
+
+		{#each studio ? [] : plan ? all.filter((o) => o.kind === 'drawer' || o.kind === 'board') : all as o (o.id)}
+			<!-- Once the drawer is open, both drawers are in the same added patch of photo -->
+			{const inDrawer = $derived(['tool', 'envelope', 'drawer'].includes(o.kind) && desk.tools)}
+			{const call = $derived(plan && (o.kind === 'drawer' ? beckon.drawer : beckon.board))}
+			{const lit = $derived(plan ? call : o.id === hovered || o.id === focused || o.id === opened?.id)}
+			<!-- The envelope glows softly when photos are waiting in it -->
+			{const waits = $derived(!plan && !lit && o.content.type === 'envelope' && o.content.count > 0)}
+			{const [mx0, my0, mx1, my1] = $derived(o.maskBox)}
+			<div
+				class={["glow", o.kind, { on: lit || waits, ready: waits || call === 'ready', intro }]}
+				style:left="{mx0}px"
+				style:top="{my0}px"
+				style:width="{mx1 - mx0}px"
+				style:height="{my1 - my0}px"
+				aria-hidden="true"
+			>
+				<div
+					class="cut"
+					style:mask-image="url({desk.base}{o.mask})"
+					style:background-image={inDrawer ? `image-set(url("${desk.base}${inDrawer.avif}") type("image/avif"), url("${desk.base}${inDrawer.webp}") type("image/webp"))` : photoSet('desk')}
+					style:background-size={inDrawer ? 'auto' : `${W}px ${H}px`}
+					style:background-position="{(inDrawer ? inDrawer.box[0] : 0) - mx0}px {(inDrawer ? inDrawer.box[1] : 0) - my0}px"
+				></div>
+			</div>
+		{/each}
+
+		<!-- When the string lights are taken down, the wall without them goes underneath; the notes lie above it -->
+		{#if plan && desk.tools?.unhung}
+			{const u = $derived(desk.tools.unhung)}
+			<picture>
+				<source srcset="{desk.base}{u.avif}" type="image/avif" />
+				<img class={['unhung', { on: beckon.unhung }]} src="{desk.base}{u.webp}" style:left="{u.box[0]}px" style:top="{u.box[1]}px" width={u.box[2] - u.box[0]} height={u.box[3] - u.box[1]} alt="" draggable="false" />
+			</picture>
+		{/if}
+
+		<BoardNotes
+			{notes}
+			boardSize={desk.boardSize}
+			unit={UNIT}
+			mode="mini"
+			light={studio?.relit ? null : desk.light}
+			tint={paper ?? desk.noteTint}
+			cork={desk.cork}
+			tape={desk.tape}
+			blur={(boardObject?.blur ?? 0) / 2.4 / (desk.desk.boardQuad[1][0] - desk.desk.boardQuad[0][0]) * desk.boardSize[0] * UNIT}
+			lit={busy ? !!beckon.board : boardObject ? active?.id === boardObject.id : false}
+			transform={planeToQuad(desk.boardSize[0] * UNIT, desk.boardSize[1] * UNIT, desk.desk.boardQuad)}
+		/>
+
+		{#if plan && desk.tools}
+			<Tape
+				{desk}
+				tools={desk.tools}
+				{plan}
+				{toPhoto}
+				{objectAt}
+				bind:hint
+				bind:beckon
+				onboard={enterBoard}
+				onshelf={() => (opened = opened ? null : (desk.objects.find((o) => o.kind === 'drawer') ?? null))}
+			/>
+		{/if}
+
+		<ul class="objects" aria-label="桌上的東西" hidden={busy}>
+			{#each ordered as o (o.id)}
+				{const [x0, y0, x1, y1] = $derived(o.bbox)}
+				<li>
+					<button
+						type="button"
+						data-kind={o.kind}
+						bind:this={buttons[o.id]}
+						style:left="{x0}px"
+						style:top="{y0}px"
+						style:width="{x1 - x0}px"
+						style:height="{y1 - y0}px"
+						aria-label={o.label + ('isDemo' in o.content && o.content.isDemo ? '（示範）' : '')}
+						aria-expanded={o.kind === 'board' || o.kind === 'tool' ? undefined : opened?.id === o.id}
+						onmousedown={(e) => {
+							// The buttons are rectangles, the objects are not: do not select this one if something else was hit
+							if (objectAt(...toPhoto(e.clientX, e.clientY))?.id !== o.id) e.preventDefault();
+						}}
+						onfocus={() => (focused = o.id)}
+						onblur={() => (focused = null)}
+						onclick={(e) => {
+							// A keyboard press (detail is 0) opens it directly; mouse clicks go to the layer above, which uses the index image
+							if (e.detail === 0) {
+								e.stopPropagation();
+								open(o);
+							}
+						}}
+					></button>
+				</li>
+			{/each}
+		</ul>
+	</div>
+
+	<!-- The board close-up. Clicking an empty spot puts the note being looked at back -->
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div
+		class={["stage", "board-stage", feather(boardFit), { away: view !== 'board' && !moving, moving, developed: boardLoaded }]}
+		bind:this={boardStage}
+		style:width="{W}px"
+		style:height="{H}px"
+		style:transform={fitTransform(boardFit)}
+		inert={view !== 'board'}
+		onclick={() => (near = null)}
+	>
+		<img class="lqip" src={desk.board.lqip} alt="" aria-hidden="true" />
+		<picture>
+			<source srcset="{desk.base}{desk.board.avif}" type="image/avif" />
+			<img
+				class={["photo", { ready: boardLoaded }]}
+				bind:this={boardPhoto}
+				src="{desk.base}{desk.board.webp}"
+				width={W}
+				height={H}
+				alt="軟木布告欄的正面特寫"
+				loading={initialView === 'board' ? 'eager' : 'lazy'}
+				onload={() => (boardLoaded = true)}
+			/>
+		</picture>
+		<BoardNotes
+			{notes}
+			boardSize={desk.boardSize}
+			unit={UNIT}
+			light={desk.light}
+			tint={desk.noteTint}
+			cork={desk.cork}
+			tape={desk.tape}
+			{toBoard}
+			{landed}
+			{near}
+			onmoved={moveNote}
+			onopen={(id) => {
+				writing = false;
+				near = near === id ? null : id;
+			}}
+			transform={planeToQuad(desk.boardSize[0] * UNIT, desk.boardSize[1] * UNIT, desk.board.boardQuad)}
+		/>
+	</div>
+
+	{#if view === 'board' && !moving}
+		<nav class="board-nav" aria-label="布告欄">
+			<button id="board-back" class="tag-button" type="button" onclick={leaveBoard}>
+				<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M18 8.2 C14 7.6 9 8.4 3 8" /><path d="M7.4 3.6 L2.6 8 L7.2 12.6" /></svg>
+				回到書桌
+			</button>
+			{#if desk.tools?.shuffled}
+				<button class="tag-button named back" type="button" aria-label="把訪客最近移動的 {desk.tools.shuffled} 張便條紙放回原位" data-name="放回原位・{desk.tools.shuffled} 張" onclick={putNotesBack}><Sketch name="undo" /></button>
+			{/if}
+			{#if trouble}<p class="tag-note" role="alert">{trouble}</p>{/if}
+		</nav>
+		{#if writing}
+			<NoteWriter bind:draft owner={!!desk.tools} tape={desk.tape} onclose={stopWriting} {onposted} />
+		{:else}
+			<NotePad {sent} onwrite={write} />
+		{/if}
+		{#if nearNote}
+			<NoteCloseup
+				note={nearNote}
+				side={nearNote.x + 7 > desk.boardSize[0] / 2 ? 'left' : 'right'}
+				owner={!!desk.tools}
+				tape={desk.tape}
+				onclose={putNear}
+				onremove={() => removeNote(nearNote.id)}
+				ontorn={async () => {
+					near = null;
+					await freshen();
+					focusOn('#board-back');
+				}}
+			/>
+		{/if}
+	{:else if view === 'desk' && !moving && (desk.tools || trouble)}
+		<OwnerSlip
+			photo={polled ?? desk.tools?.photo ?? null}
+			src="{desk.base}{desk.desk.webp}"
+			{arrived}
+			tape={desk.tape}
+			tool={plan ? (boxOpen ? 'decor' : 'tape') : (studio?.tool ?? null)}
+			changed={(plan ?? studio)?.changed ?? false}
+			color={studio?.looks[lastPicked]?.color ?? '#ffffff'}
+			{saving}
+			{trouble}
+			onsave={plan ? saveArrangement : saveStudio}
+			oncancel={putDown}
+			onretake={retake}
+		/>
+	{/if}
+
+	{#if tag}
+		<div class={["label", { below: !tag.above }]} style:left="{tag.x}px" style:top="{tag.y}px" aria-hidden="true">
+			<span>{tag.text}</span>
+			{#if !busy && active && 'isDemo' in active.content && active.content.isDemo}<span class="demo-stamp">示範</span>{/if}
+		</div>
+	{/if}
+
+	{#if opened && view === 'desk'}
+		<Preview
+			object={all.find((o) => o.id === opened?.id) ?? opened}
+			side={previewSide}
+			{plan}
+			waiting={desk.tools?.waiting}
+			onputup={putUp}
+			onremove={removeNote}
+			ontorn={freshen}
+			{onunlock}
+			onclose={closePreview}
+		/>
+	{:else if kit && plan && boxOpen && view === 'desk' && !moving}
+		<kit.DecorBox {plan} call={beckon.drawer} />
+	{:else if kit && studio?.tool === 'light'}
+		<kit.LightSheet {studio} />
+	{:else if kit && studio && picked}
+		<kit.PaintSheet {studio} surface={picked} title={nameOf(picked)} kind={desk.objects.find((o) => o.id === picked)?.kind} side={pickedSide} onclose={stopPicking} />
+	{/if}
+</div>
+
+<style>
+	/* This page itself never scrolls: whatever part of the photo leaves the window when enlarged or pushed in is cut off */
+	:global(html:has(.room)),
+	:global(body:has(.room)) {
+		height: 100%;
+		overflow: hidden;
+	}
+	.room {
+		position: fixed;
+		inset: 0;
+		overflow: hidden;
+		background: var(--wall);
+		contain: strict;
+	}
+	.backdrop {
+		position: absolute;
+		inset: 0;
+		transition: opacity 500ms ease;
+	}
+	.backdrop.hidden {
+		opacity: 0;
+	}
+	.stage {
+		position: absolute;
+		left: 0;
+		top: 0;
+		transform-origin: 0 0;
+		overflow: clip;
+	}
+	/* Only the blurred placeholder shows until the photo has loaded: notes and outlines appear together once it has developed */
+	.stage:not(.developed) :global(.plane),
+	.stage:not(.developed) .glow {
+		opacity: 0;
+	}
+	/* While pushing in or out, the photo's edges are softened, so no hard edge shows where the two photos overlap */
+	.stage.moving {
+		mask-image:
+			linear-gradient(90deg, transparent, currentColor 7%, currentColor 93%, transparent),
+			linear-gradient(180deg, transparent, currentColor 7%, currentColor 93%, transparent);
+		mask-composite: intersect;
+	}
+	.desk-stage.moving :global(.plane.mini) {
+		opacity: 0;
+		transition: opacity 250ms ease;
+	}
+	.stage.feather-x {
+		mask-image: linear-gradient(90deg, transparent, currentColor 5%, currentColor 95%, transparent);
+	}
+	.stage.feather-y {
+		mask-image: linear-gradient(180deg, transparent, currentColor 5%, currentColor 95%, transparent);
+	}
+	.stage.feather-x.feather-y {
+		mask-image:
+			linear-gradient(90deg, transparent, currentColor 5%, currentColor 95%, transparent),
+			linear-gradient(180deg, transparent, currentColor 5%, currentColor 95%, transparent);
+		mask-composite: intersect;
+	}
+	.stage.away {
+		visibility: hidden;
+		opacity: 0;
+		pointer-events: none;
+	}
+	.lqip,
+	.photo {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		display: block;
+		user-select: none;
+		-webkit-user-drag: none;
+	}
+	.lqip {
+		filter: blur(14px);
+		transform: scale(1.03);
+	}
+	.photo {
+		opacity: 0;
+		transition: opacity 600ms ease;
+	}
+	.photo.ready {
+		opacity: 1;
+	}
+
+	.unhung {
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 260ms ease;
+	}
+	.unhung.on {
+		opacity: 1;
+	}
+
+	/* The owner's drawer: the patch of photo with it pulled open, already feathered, laid straight on top */
+	.pulled {
+		position: absolute;
+		display: block;
+		user-select: none;
+		-webkit-user-drag: none;
+		pointer-events: none;
+	}
+	.pulled.sliding {
+		animation: pull-out 620ms var(--ease-out) both;
+	}
+	@keyframes pull-out {
+		from {
+			opacity: 0;
+			clip-path: inset(0 0 62% 0);
+		}
+		45% {
+			opacity: 1;
+		}
+		to {
+			clip-path: inset(0);
+		}
+	}
+
+	/* What is pointed at lights up along its own outline: a white rim, slightly brighter, and small things are lifted a little */
+	.glow {
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
+		transition:
+			opacity 200ms ease,
+			filter 200ms ease;
+	}
+	.cut {
+		position: absolute;
+		inset: 0;
+		mask-size: 100% 100%;
+		-webkit-mask-size: 100% 100%;
+		mask-repeat: no-repeat;
+		-webkit-mask-repeat: no-repeat;
+		transition:
+			transform 260ms var(--ease-out),
+			filter 200ms ease;
+	}
+	.glow.on {
+		opacity: 1;
+		filter: drop-shadow(0 0 0.7px #fffdf8) drop-shadow(0 0 0.7px #fffdf8) drop-shadow(0 0 7px rgb(255 249 236 / 0.7))
+			drop-shadow(1px 5px 6px rgb(40 28 16 / 0.34));
+	}
+	/* While something is in the hand, the drawer glows softly: it can go in here */
+	.glow.on.ready {
+		opacity: 0.6;
+	}
+	.glow.on .cut {
+		filter: brightness(1.1) saturate(1.04);
+	}
+	.glow.on:not(.board, .drawer, .tools) .cut {
+		transform: translateY(-2.5px);
+	}
+	.glow.board.on {
+		filter: drop-shadow(0 0 1.5px #fffdf8) drop-shadow(0 0 10px rgb(255 249 236 / 0.6));
+	}
+	.glow.intro:not(.on) {
+		animation: roll-call 1600ms ease both;
+	}
+	@keyframes roll-call {
+		0%,
+		100% {
+			opacity: 0;
+		}
+		35%,
+		55% {
+			opacity: 1;
+			filter: drop-shadow(0 0 0.7px #fffdf8) drop-shadow(0 0 0.7px #fffdf8) drop-shadow(0 0 6px rgb(255 249 236 / 0.6));
+		}
+	}
+
+	.desk-stage.pointing {
+		cursor: pointer;
+	}
+	.objects {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	/* One transparent button per object, covering its area; focus is shown by the lit outline and the label */
+	.objects button {
+		position: absolute;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: inherit;
+		/* No box on focus: the object's own lit outline and its tag show it */
+		outline: none;
+		box-shadow: none;
+	}
+
+	.label {
+		position: absolute;
+		z-index: 10;
+		display: flex;
+		align-items: center;
+		gap: 0.6em;
+		max-width: min(420px, 80vw);
+		padding: 0.3rem 0.8rem 0.35rem 1.55rem;
+		background: var(--paper);
+		box-shadow: var(--shadow-paper);
+		font-size: var(--step-0);
+		line-height: 1.5;
+		pointer-events: none;
+		transform: translate(-50%, -100%) rotate(-1.2deg);
+		animation: label-in 220ms var(--ease-out) both;
+	}
+	/* The hole in the tag: a metal eyelet */
+	.label::before {
+		content: '';
+		position: absolute;
+		left: 0.62rem;
+		top: 50%;
+		width: 7px;
+		height: 7px;
+		margin-top: -3.5px;
+		border-radius: 50%;
+		background: var(--wall);
+		box-shadow:
+			0 0 0 1.5px #b9a27e,
+			inset 0 1px 1px rgb(45 32 20 / 0.35);
+	}
+	.label span:first-child {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.label.below {
+		transform: translate(-50%, 0) rotate(1deg);
+	}
+	@keyframes label-in {
+		from {
+			opacity: 0;
+			translate: 0 4px;
+		}
+	}
+
+	.back {
+		padding: 0.5rem 0.65rem;
+	}
+	.back :global(svg) {
+		width: 1.6em;
+		height: 1.6em;
+	}
+	.board-nav {
+		animation: label-in 260ms var(--ease-out) both;
+		position: absolute;
+		top: clamp(16px, 3vh, 32px);
+		left: clamp(16px, 3vw, 40px);
+		z-index: 10;
+		display: flex;
+		align-items: center;
+		gap: 14px;
+	}
+</style>
