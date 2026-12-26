@@ -19,6 +19,7 @@
 	import { flip } from 'svelte/animate';
 	import { ALBUM_MAX, smallOf } from '../photos';
 	import Sketch from '../Sketch.svelte';
+	import { loaded } from './loaded';
 	import { imagesIn, readyPhoto, sendPhoto } from './send-photo';
 
 	let { photos = $bindable(), trouble = $bindable() }: { photos: Print[]; trouble: string } = $props();
@@ -168,7 +169,7 @@
 					onclick={() => p.state === 'failed' && again(p)}
 				>
 					{#if p.url && p.state !== 'failed'}
-						<img src={p.url} alt="" draggable="false" decoding="async" onload={() => p.state === 'ready' && p.url.startsWith('blob:') && setTimeout(() => (URL.revokeObjectURL(p.url), (p.url = `/media/${smallOf(p.file)}`)), 900)} style:opacity={0.1 + 0.9 * p.sent} style:filter={p.state === 'ready' ? undefined : `blur(${(6 - 4 * p.sent).toFixed(1)}px) saturate(${(0.2 + 0.6 * p.sent).toFixed(2)})`} />
+						<img src={p.url} alt="" draggable="false" decoding="async" {@attach loaded(() => p.state === 'ready' && p.url.startsWith('blob:') && setTimeout(() => (URL.revokeObjectURL(p.url), (p.url = `/media/${smallOf(p.file)}`)), 900))} style:opacity={0.1 + 0.9 * p.sent} style:filter={p.state === 'ready' ? undefined : `blur(${(6 - 4 * p.sent).toFixed(1)}px) saturate(${(0.2 + 0.6 * p.sent).toFixed(2)})`} />
 					{/if}
 					{#if p.state === 'failed'}<Sketch name="redo" />{/if}
 				</button>

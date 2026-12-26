@@ -7,6 +7,7 @@
 	import { page } from '$app/state';
 	import BoardNotes from './BoardNotes.svelte';
 	import { Arrangement } from './arrangement.svelte';
+	import { loaded } from './loaded';
 	import NoteCloseup from './NoteCloseup.svelte';
 	import NotePad from './NotePad.svelte';
 	import NoteWriter from './NoteWriter.svelte';
@@ -843,7 +844,7 @@
 				height={H}
 				alt="早晨窗光下的一張木頭書桌，上方牆上掛著軟木布告欄"
 				fetchpriority="high"
-				onload={deskShown}
+				{@attach loaded(deskShown)}
 			/>
 		</picture>
 
@@ -1014,7 +1015,7 @@
 				height={boardH}
 				alt="軟木布告欄的正面特寫"
 				loading={initialView === 'board' ? 'eager' : 'lazy'}
-				onload={() => (boardLoaded = true)}
+				{@attach loaded(() => (boardLoaded = true))}
 			/>
 		</picture>
 		<BoardNotes
