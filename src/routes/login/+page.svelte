@@ -41,6 +41,7 @@
 		display: grid;
 		place-items: center;
 		min-height: 100vh;
+		min-height: 100svh;
 		padding: 5rem 1.5rem;
 	}
 	.slip {

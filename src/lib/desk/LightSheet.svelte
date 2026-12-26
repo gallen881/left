@@ -246,6 +246,18 @@
 		stroke-width: 5;
 	}
 
+	/* On a phone the window is smaller: the desk above is what the light is for */
+	@media (max-width: 640px) and (orientation: portrait) {
+		.window {
+			width: min(100%, 17.5rem);
+			margin: 0 auto;
+		}
+	}
+	@media (pointer: coarse) {
+		label {
+			width: 32px;
+		}
+	}
 	.time {
 		margin: 0.2rem 0 1rem;
 		font-size: var(--step--1);

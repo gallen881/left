@@ -61,8 +61,8 @@
 <style>
 	.spot {
 		position: absolute;
-		right: clamp(12px, 1.6vw, 32px);
-		bottom: clamp(14px, 3vh, 34px);
+		right: calc(clamp(12px, 1.6vw, 32px) + env(safe-area-inset-right));
+		bottom: calc(clamp(14px, 3vh, 34px) + env(safe-area-inset-bottom));
 		z-index: 10;
 		width: clamp(96px, 8.4vw, 132px);
 		padding: 0;

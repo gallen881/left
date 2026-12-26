@@ -103,7 +103,7 @@
 	<input class="caption" bind:value={draft.caption} maxlength={LIMIT.caption} autocomplete="off" placeholder={hint} aria-label="{hint}，可以不寫" />
 {/snippet}
 
-<Sheet bind:element={sheet} side="right" accent={draft.color} label="寫一張便條紙">
+<Sheet bind:element={sheet} side="right" accent={draft.color} label="寫一張便條紙" tall onpushed={onclose}>
 	<form onsubmit={post} oninput={() => (message = '')}>
 		<fieldset class="pick kinds">
 			<legend class="visually-hidden">要貼什麼</legend>
@@ -212,6 +212,11 @@
 	.square {
 		max-width: min(36vh, 22rem, 100vh - 30rem);
 		margin: 0 auto;
+	}
+	@media (max-width: 640px) and (orientation: portrait) {
+		.square {
+			max-width: clamp(12rem, 92dvh - 25rem, 22rem);
+		}
 	}
 	/* The visible cursor is enough while writing; no extra box on the paper */
 	textarea:focus-visible,
@@ -385,6 +390,16 @@
 	.message {
 		min-height: 1.8em;
 		margin: 0.2rem 0;
+	}
+	/* Slips of paper large enough for a finger */
+	@media (pointer: coarse) {
+		.papers {
+			gap: 0.7rem;
+		}
+		.papers label {
+			width: 34px;
+			height: 34px;
+		}
 	}
 	.actions {
 		display: flex;

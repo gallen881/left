@@ -436,6 +436,28 @@
 		align-items: center;
 		gap: 0.4rem 1.6rem;
 	}
+	@media (max-width: 640px) {
+		.desk-side {
+			padding: calc(5.2rem + env(safe-area-inset-top)) 0.6rem calc(3rem + env(safe-area-inset-bottom));
+		}
+		.sheet {
+			padding: 2.4rem 1.35rem 1.8rem;
+		}
+		.pick {
+			gap: 1rem;
+		}
+		.pick label {
+			flex: 0 1 104px;
+			min-width: 0;
+		}
+		.where label {
+			flex: 0 1 132px;
+		}
+		.actions {
+			flex-wrap: wrap;
+			gap: 0.4rem 1.1rem;
+		}
+	}
 	button:disabled {
 		color: var(--graphite-soft);
 		cursor: default;

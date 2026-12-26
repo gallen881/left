@@ -32,7 +32,10 @@ const RENDERS = path.join(DATA_DIR, 'renders');
 const KEEP_VERSIONS = 3;
 /** How each photo is made. Add one when the code in render_scene.py that affects it changes, so old photos are not reused. */
 const LOOK = { desk: 1, tools: 4, board: 1, bare: 1, unhung: 1, proof: 2 };
+// The same desk for phones held upright
+Object.assign(LOOK, { tall: 1, 'tall-tools': 1 });
 const FILES = { desk: ['desk.avif', 'desk.webp', 'desk-soft.webp'], tools: ['tools.avif', 'tools.webp'], board: ['board.avif', 'board.webp', 'light-board.png'], bare: ['bare.avif', 'bare.webp'], unhung: ['unhung.avif', 'unhung.webp'], proof: ['proof-light.webp', 'proof-share.webp', 'proof-parts.png', 'proof-grain.webp', 'proof-film.png'] };
+for (const name of ['tall', 'tall-tools']) FILES[name] = [`${name}.avif`, `${name}.webp`];
 
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -111,6 +114,8 @@ const seen = {
 	...(string ? { unhung: [light, room, board] } : {}),
 	proof: [room, board, desk, toolDrawer, things.drawer, things.objects, ask]
 };
+seen.tall = seen.desk;
+seen['tall-tools'] = [...seen.tools, board, ...hung];
 const keys = Object.fromEntries(Object.entries(seen).map(([name, parts]) => [name, createHash('sha256').update(JSON.stringify([LOOK[name], res, samples, denoise, parts])).digest('hex').slice(0, 16)]));
 const live = argv.includes('--all') ? null : await liveVersion();
 const kept = Object.keys(keys).filter((name) => live?.manifest.keys?.[name] === keys[name]);
@@ -196,9 +201,9 @@ async function edgeColours(file) {
 
 // ---------------------------------------------------------------- photographs
 const views = {};
-for (const [name, view] of Object.entries(raw.views)) {
+for (const [name, view] of Object.entries({ ...raw.views, tall: raw.tall })) {
 	if (kept.includes(name)) {
-		views[name] = { ...live.manifest.views[name], boardQuad: view.boardQuad };
+		views[name] = { ...(name === 'tall' ? live.manifest.tall.view : live.manifest.views[name]), boardQuad: view.boardQuad };
 		continue;
 	}
 	const src = path.join(rawDir, view.image);
@@ -215,16 +220,15 @@ for (const [name, view] of Object.entries(raw.views)) {
 }
 
 /** A small patch laid over the desk photo, with feathered edges, except on a side that touches the edge of the picture. */
-async function patch(name, feather) {
-	const [x0, y0, x1, y1] = raw[name].box;
+async function patch(name, feather, { image: shot, box: [x0, y0, x1, y1] } = raw[name], [W, H] = raw.size) {
 	const w = x1 - x0, h = y1 - y0;
-	const rgb = await sharp(path.join(rawDir, raw[name].image)).removeAlpha().raw().toBuffer();
+	const rgb = await sharp(path.join(rawDir, shot)).removeAlpha().raw().toBuffer();
 	const rgba = Buffer.alloc(w * h * 4);
 	const ramp = (d, size) => Math.min(1, d / size);
 	const over = y0 <= 0; // Touches the top edge of the photo
 	for (let y = 0; y < h; y++)
 		for (let x = 0; x < w; x++) {
-			const t = Math.min(ramp(x, feather.side), ramp(w - 1 - x, feather.side), over ? 1 : ramp(y, feather.top), y1 >= H ? 1 : ramp(h - 1 - y, feather.bottom));
+			const t = Math.min(x0 <= 0 ? 1 : ramp(x, feather.side), x1 >= W ? 1 : ramp(w - 1 - x, feather.side), over ? 1 : ramp(y, feather.top), y1 >= H ? 1 : ramp(h - 1 - y, feather.bottom));
 			const p = y * w + x;
 			rgb.copy(rgba, p * 4, p * 3, p * 3 + 3);
 			rgba[p * 4 + 3] = Math.round(255 * t * t * (3 - 2 * t));
@@ -235,6 +239,7 @@ async function patch(name, feather) {
 }
 // The owner's drawer pulled open; its top edge is close to the things on the desk, so the feathering is narrower
 if (!kept.includes('tools')) await patch('tools', { side: 22, top: 10, bottom: 22 });
+if (!kept.includes('tall-tools')) await patch('tall-tools', { side: 22, top: 8, bottom: 22 }, raw.tall.tools, raw.tall.size);
 // The empty desk top: what shows behind things moved away with the tape
 // The wall without the string lights
 if (shoot.includes('unhung')) await patch('unhung', { side: 30, top: 30, bottom: 14 });
@@ -251,72 +256,80 @@ async function readIndex(file) {
 	}
 	return { index: out, width: info.width };
 }
-const locked = await readIndex(raw.ids.image);
-const opened = await readIndex(raw.ids.toolsImage);
-const W2 = locked.width;
-
 const sceneObjects = new Map(scene.objects.map((o) => [o.id, o]));
-const objects = [];
-const tools = [];
-for (const [k, entry] of raw.ids.objects.entries()) {
-	const n = k + 1;
-	const { index } = entry.tool ? opened : locked;
-	const alpha = new Uint8Array(W * H);
-	let x0 = W, y0 = H, x1 = -1, y1 = -1, sx = 0, sy = 0, sw = 0;
-	for (let y = 0; y < H; y++) {
-		for (let x = 0; x < W; x++) {
-			const p = 2 * y * W2 + 2 * x;
-			const c = (index[p] === n) + (index[p + 1] === n) + (index[p + W2] === n) + (index[p + W2 + 1] === n);
-			if (!c) continue;
-			const a = Math.round((c * 255) / 4);
-			alpha[y * W + x] = a;
-			x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-			sx += x * a; sy += y * a; sw += a;
-		}
-	}
-	if (x1 < 0) continue; // fully hidden behind something else: nothing to click
-	const sigma = entry.blur > 1 ? entry.blur / 2.4 : 0;
-	const pad = Math.ceil(sigma * 3) + 6;
-	const cx0 = Math.max(0, x0 - pad), cy0 = Math.max(0, y0 - pad);
-	const cx1 = Math.min(W - 1, x1 + pad), cy1 = Math.min(H - 1, y1 + pad);
-	const cw = cx1 - cx0 + 1, ch = cy1 - cy0 + 1;
-	const rgba = Buffer.alloc(cw * ch * 4, 255);
-	for (let y = 0; y < ch; y++) {
-		for (let x = 0; x < cw; x++) rgba[(y * cw + x) * 4 + 3] = alpha[(cy0 + y) * W + cx0 + x];
-	}
-	let img = sharp(rgba, { raw: { width: cw, height: ch, channels: 4 } });
-	if (sigma >= 0.3) img = img.blur(sigma);
-	const mask = `mask-${entry.id}.png`;
-	await img.png({ compressionLevel: 9, adaptiveFiltering: true }).toFile(path.join(outDir, mask));
-	const so = sceneObjects.get(entry.id);
-	(entry.tool ? tools : objects).push({
-		id: entry.id,
-		index: n,
-		kind: so?.kind ?? (entry.id.startsWith('tool-') ? 'tool' : entry.id),
-		ref: so?.ref ?? null,
-		color: so?.cover?.color ?? so?.paper?.color ?? null,
-		bbox: [x0, y0, x1 + 1, y1 + 1],
-		mask,
-		maskBox: [cx0, cy0, cx1 + 1, cy1 + 1],
-		centroid: [Math.round(sx / sw), Math.round(sy / sw)],
-		blur: entry.blur
-	});
-}
 
-// ---------------------------------------------------------------- hit map (quarter size, nearest)
-const HW = W / 2, HH = H / 2;
-for (const [name, { index }] of [['hit-desk.png', locked], ['hit-tools.png', opened]]) {
-	const hit = Buffer.alloc(HW * HH * 3);
-	for (let y = 0; y < HH; y++) {
-		for (let x = 0; x < HW; x++) {
-			const n = index[(4 * y + 2) * W2 + 4 * x + 2];
-			if (!n) continue;
-			hit[(y * HW + x) * 3] = (n % 16) * 16 + 8;
-			hit[(y * HW + x) * 3 + 1] = Math.floor(n / 16) * 16 + 8;
+/** The outline of every object in one photo: a mask for each, and a hit map that tells which one a point belongs to. The files of the upright photo start with tall-. */
+async function outline(ids, [W, H], prefix = '') {
+	const locked = await readIndex(ids.image);
+	const opened = await readIndex(ids.toolsImage);
+	const W2 = locked.width;
+	const objects = [];
+	const tools = [];
+	for (const [k, entry] of ids.objects.entries()) {
+		const n = k + 1;
+		const { index } = entry.tool ? opened : locked;
+		const alpha = new Uint8Array(W * H);
+		let x0 = W, y0 = H, x1 = -1, y1 = -1, sx = 0, sy = 0, sw = 0;
+		for (let y = 0; y < H; y++) {
+			for (let x = 0; x < W; x++) {
+				const p = 2 * y * W2 + 2 * x;
+				const c = (index[p] === n) + (index[p + 1] === n) + (index[p + W2] === n) + (index[p + W2 + 1] === n);
+				if (!c) continue;
+				const a = Math.round((c * 255) / 4);
+				alpha[y * W + x] = a;
+				x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+				sx += x * a; sy += y * a; sw += a;
+			}
 		}
+		if (x1 < 0) continue; // fully hidden behind something else: nothing to click
+		const sigma = entry.blur > 1 ? entry.blur / 2.4 : 0;
+		const pad = Math.ceil(sigma * 3) + 6;
+		const cx0 = Math.max(0, x0 - pad), cy0 = Math.max(0, y0 - pad);
+		const cx1 = Math.min(W - 1, x1 + pad), cy1 = Math.min(H - 1, y1 + pad);
+		const cw = cx1 - cx0 + 1, ch = cy1 - cy0 + 1;
+		const rgba = Buffer.alloc(cw * ch * 4, 255);
+		for (let y = 0; y < ch; y++) {
+			for (let x = 0; x < cw; x++) rgba[(y * cw + x) * 4 + 3] = alpha[(cy0 + y) * W + cx0 + x];
+		}
+		let img = sharp(rgba, { raw: { width: cw, height: ch, channels: 4 } });
+		if (sigma >= 0.3) img = img.blur(sigma);
+		const mask = `${prefix}mask-${entry.id}.png`;
+		await img.png({ compressionLevel: 9, adaptiveFiltering: true }).toFile(path.join(outDir, mask));
+		const so = sceneObjects.get(entry.id);
+		(entry.tool ? tools : objects).push({
+			id: entry.id,
+			index: n,
+			kind: so?.kind ?? (entry.id.startsWith('tool-') ? 'tool' : entry.id),
+			ref: so?.ref ?? null,
+			color: so?.cover?.color ?? so?.paper?.color ?? null,
+			bbox: [x0, y0, x1 + 1, y1 + 1],
+			mask,
+			maskBox: [cx0, cy0, cx1 + 1, cy1 + 1],
+			centroid: [Math.round(sx / sw), Math.round(sy / sw)],
+			blur: entry.blur
+		});
 	}
-	await sharp(hit, { raw: { width: HW, height: HH, channels: 3 } }).png({ compressionLevel: 9 }).toFile(path.join(outDir, name));
+
+	// The hit maps: quarter size, nearest
+	const HW = W / 2, HH = H / 2;
+	for (const [name, { index }] of [['hit-desk.png', locked], ['hit-tools.png', opened]]) {
+		const hit = Buffer.alloc(HW * HH * 3);
+		for (let y = 0; y < HH; y++) {
+			for (let x = 0; x < HW; x++) {
+				const n = index[(4 * y + 2) * W2 + 4 * x + 2];
+				if (!n) continue;
+				hit[(y * HW + x) * 3] = (n % 16) * 16 + 8;
+				hit[(y * HW + x) * 3 + 1] = Math.floor(n / 16) * 16 + 8;
+			}
+		}
+		await sharp(hit, { raw: { width: HW, height: HH, channels: 3 } }).png({ compressionLevel: 9 }).toFile(path.join(outDir, prefix + name));
+	}
+	return { objects, tools, hit: { image: `${prefix}hit-desk.png`, scale: W / HW }, toolsHit: `${prefix}hit-tools.png` };
 }
+const { objects, tools, hit, toolsHit } = await outline(raw.ids, raw.size);
+const upright = await outline(raw.tall.ids, raw.tall.size, 'tall-');
+/** What a thing is does not depend on the photo, only where it is in it */
+const places = (list) => list.map(({ kind: _, ref: __, color: ___, ...place }) => place);
 
 // ---------------------------------------------------------------- soft desk, behind the reading pages
 // The background of the reading pages: the composed frame of the desk, shrunk and then blurred into an image of a few KB. It is blurry anyway once the browser enlarges it, so no filter is needed.
@@ -387,16 +400,25 @@ const manifest = {
 	cork: board.surface.color,
 	proof,
 	backdrop: 'desk-soft.webp',
-	views,
-	hit: { image: 'hit-desk.png', scale: W / HW },
+	views: { desk: views.desk, board: views.board },
+	hit,
 	objects,
-	tools: { avif: 'tools.avif', webp: 'tools.webp', box: raw.tools.box, hit: 'hit-tools.png', objects: tools, bare: { avif: 'bare.avif', webp: 'bare.webp', box: raw.bare.box }, ...(string ? { unhung: { avif: 'unhung.avif', webp: 'unhung.webp', box: raw.unhung.box } } : {}) },
+	tools: { avif: 'tools.avif', webp: 'tools.webp', box: raw.tools.box, hit: toolsHit, objects: tools, bare: { avif: 'bare.avif', webp: 'bare.webp', box: raw.bare.box }, ...(string ? { unhung: { avif: 'unhung.avif', webp: 'unhung.webp', box: raw.unhung.box } } : {}) },
 	camera: raw.camera,
 	boardSize: raw.boardSize,
+	// The photo for phones held upright. frame: what has to stay in view
+	tall: {
+		size: raw.tall.size,
+		frame: raw.tall.frame,
+		view: views.tall,
+		hit: upright.hit,
+		objects: places(upright.objects),
+		tools: { avif: 'tall-tools.avif', webp: 'tall-tools.webp', box: raw.tall.tools.box, hit: upright.toolsHit, objects: places(upright.tools) }
+	},
 	keys,
 	device: used,
-	// How long a full reshoot of the desk takes, for the estimate shown to the owner; if the desk photo was reused this time, keep the previous figure
-	seconds: kept.includes('desk') ? live.manifest.seconds : Math.round((Date.now() - t0) / 1000)
+	// How long a full reshoot of the desk takes, for the estimate shown to the owner; if the desk photo was reused this time, keep the previous figure, plus the upright photo if that one did not have it
+	seconds: kept.includes('desk') ? live.manifest.seconds + (live.manifest.tall ? 0 : Math.round((Date.now() - t0) / 1000)) : Math.round((Date.now() - t0) / 1000)
 };
 await fs.writeFile(path.join(outDir, 'manifest.json'), JSON.stringify(manifest));
 await recordOrigins(outDir, `Blender ${samples}-sample render of ${path.relative(ROOT, sceneFile)} by scripts/render.mjs, version ${version}`);

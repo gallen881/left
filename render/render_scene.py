@@ -46,6 +46,9 @@ FRAME_X, FRAME_Y = (int(v) for v in args["res"].split("x"))
 OVERSCAN = float(args["overscan"])
 RES_X = int(round(FRAME_X * OVERSCAN / 2)) * 2
 RES_Y = int(round(FRAME_Y * OVERSCAN / 2)) * 2
+# The photo for phones held upright: taken from higher up, so the desk top opens out and everything fits side to side.
+# There is wall above and floor below for the longest screens.
+TALL_X, TALL_Y, TALL_FRAME = 1056, 2208, 960
 OUT = os.path.abspath(args["out"])
 os.makedirs(OUT, exist_ok=True)
 SCENE = json.load(open(args["scene"], encoding="utf-8"))
@@ -871,6 +874,7 @@ lying = join(padlock(True), "tool-lock", (-9.3, front + 5.2, TRAY), -10)
 OPEN = ["tools-open", "tool-write", "tool-tape", "tool-paint", "tool-light", "tool-decor", "envelope", "tool-lock"]
 STATES = {"desk": ["tools"], "board": ["tools"], "tools": OPEN}
 STATES["bare"] = STATES["tools"]
+STATES["tall"], STATES["tall-tools"] = STATES["desk"], STATES["tools"]
 STATES["unhung"] = STATES["desk"]  # the wall without the fairy lights, for when the owner takes them down
 HUNG = [oid for oid, o in objects.items() if o["kind"] == "lights"]
 
@@ -953,12 +957,41 @@ for name, (loc, target, lens, fstop, focus) in CAMS.items():
     # the tools are off to the left, so measure their distance along the lens axis, as the lens does
     data.dof.focus_distance = reach.dot(cam.rotation_euler.to_matrix() @ Vector((0, 0, -1))) if name == "tools" else reach.length
     cams[name] = cam
+
+data = bpy.data.cameras.new("tall")
+data.sensor_fit, data.sensor_width, data.lens = "HORIZONTAL", 36, 65 * TALL_FRAME / TALL_X
+data.dof.use_dof, data.dof.aperture_fstop = True, 11 * TALL_FRAME / TALL_X
+cams["tall"] = bpy.data.objects.new("tall", data)
+scene.collection.objects.link(cams["tall"])
+cams["tall"].location = cm(0, -177.5, 238.5)
+look_at(cams["tall"], cm(0, 27.5, 96))
+data.dof.focus_distance = (cm(0, 17, 78) - cams["tall"].location).length
 bpy.context.view_layer.update()
 
 
+def size_of(cam):
+    return (TALL_X, TALL_Y) if cam.name == "tall" else (RES_X, RES_Y)
+
+
+def aim(cam):
+    """Look through this camera, at the size of its photo."""
+    scene.camera = cam
+    scene.render.resolution_x, scene.render.resolution_y = size_of(cam)
+
+
 def project(cam, p_cm):
+    aim(cam)  # the proportions of the photo count too
     p = world_to_camera_view(scene, cam, cm(*p_cm))
-    return [round(p.x * RES_X, 2), round((1 - p.y) * RES_Y, 2)]
+    w, h = size_of(cam)
+    return [round(p.x * w, 2), round((1 - p.y) * h, 2)]
+
+
+def around(cam, points, pad):
+    """The part of the photo these points take up, with some room on every side."""
+    seen = [project(cam, p) for p in points]
+    w, h = size_of(cam)
+    return [max(0, int(min(x for x, _ in seen) - pad[0])), max(0, int(min(y for _, y in seen) - pad[1])),
+            min(w, int(max(x for x, _ in seen) + pad[2])), min(h, int(max(y for _, y in seen) + pad[3]))]
 
 
 def blur_px(cam, obj):
@@ -970,7 +1003,7 @@ def blur_px(cam, obj):
     s = reach.dot(cam.matrix_world.to_3x3().normalized() @ Vector((0, 0, -1))) if cam.name == "tools" else reach.length
     sf = data.dof.focus_distance
     coc = (f * f / (data.dof.aperture_fstop * (sf - f))) * abs(s - sf) / s  # metres on the sensor
-    return round(coc * 1000 / data.sensor_width * RES_X, 2)
+    return round(coc * 1000 / data.sensor_width * size_of(cam)[0], 2)
 
 
 # ---------------------------------------------------------------- beauty renders
@@ -980,23 +1013,31 @@ TOOLS_CROP = [int(v) for v in (0.19 * RES_X, 0.695 * RES_Y, 0.81 * RES_X, 1.0 * 
 BARE_CROP = [int(v) for v in (0.245 * RES_X, 0.477 * RES_Y, 0.755 * RES_X, 0.718 * RES_Y)]
 # the wall above the bulletin board and the top of its frame
 UNHUNG_CROP = [int(v) for v in (0.2 * RES_X, 0, 0.8 * RES_X, 0.17 * RES_Y)]
-CROPS = {"tools": TOOLS_CROP, "bare": BARE_CROP, "unhung": UNHUNG_CROP}
+# from the front edge of the desk top down to where the drawer's shadow ends on the floor; to the left the shadow leaves the picture
+TALL_TOOLS_CROP = [0, *around(cams["tall"], [(60, 1, 75), (45, -50, 0)], (0, 12, 0, 0))[1:]]
+# all that has to stay in view: the desk down to its feet, the board, and the string lights whether they hang or not
+TALL_FRAME_BOX = around(cams["tall"], [(x, y, z) for x in (-60, 60) for y in (1, 61) for z in (0, 75)]
+                        + [(x, HOOK_Y, HOOK_Z + 2) for x in (-59, 59)], (34, 40, 34, 40))
+CROPS = {"tools": TOOLS_CROP, "bare": BARE_CROP, "unhung": UNHUNG_CROP, "tall-tools": TALL_TOOLS_CROP}
 for name in VIEWS:
     if name == "proof":
         continue
     show(name)
+    cam = cams[{"bare": "desk", "unhung": "desk", "tall-tools": "tall"}.get(name, name)]
+    aim(cam)
+    full_x, full_y = size_of(cam)
     crop = CROPS[name] if name in CROPS else [int(v) for v in args["crop"].split(",")] if args["crop"] else None
     scene.render.use_border = scene.render.use_crop_to_border = crop is not None
     if crop:
         # Blender truncates border * resolution; a small nudge keeps rounding from losing a row
-        scene.render.border_min_x, scene.render.border_max_x = ((x + 0.1) / RES_X for x in (crop[0], crop[2]))
-        scene.render.border_min_y, scene.render.border_max_y = ((RES_Y - y + 0.1) / RES_Y for y in (crop[3], crop[1]))
-    scene.camera = cams["desk" if name in ("bare", "unhung") else name]
+        scene.render.border_min_x, scene.render.border_max_x = ((x + 0.1) / full_x for x in (crop[0], crop[2]))
+        scene.render.border_min_y, scene.render.border_max_y = ((full_y - y + 0.1) / full_y for y in (crop[3], crop[1]))
     scene.render.filepath = os.path.join(OUT, f"{name}.png")
     bpy.ops.render.render(write_still=True)
     print(f"RENDERED {scene.render.filepath}", flush=True)
 
 scene.render.use_border = scene.render.use_crop_to_border = False
+aim(cams["desk"])
 
 
 # ---------------------------------------------------------------- the proof: what the owner's tools preview with
@@ -1215,7 +1256,7 @@ if "proof" in VIEWS:
     import OpenImageIO as oiio
     shoot_proof(json.loads(args["proof"]))
 
-# ---------------------------------------------------------------- object-index pass (desk view)
+# ---------------------------------------------------------------- object-index pass (desk views)
 TOOLS = STATES["tools"][1:]
 interactive = [oid for oid in objects] + ["drawer", "board", "tools"] + TOOLS
 codes = {}
@@ -1240,12 +1281,13 @@ scene.render.dither_intensity = 0
 scene.render.film_transparent = False
 world.color = (0, 0, 0)
 scene.render.resolution_percentage = 200
-scene.camera = cams["desk"]
-for state in ("desk", "tools"):
-    show(state)
-    scene.render.filepath = os.path.join(OUT, f"ids-{state}.png")
-    bpy.ops.render.render(write_still=True)
-    print(f"RENDERED {scene.render.filepath}", flush=True)
+for cam, prefix in ((cams["desk"], "ids"), (cams["tall"], "ids-tall")):
+    aim(cam)
+    for state in ("desk", "tools"):
+        show(state)
+        scene.render.filepath = os.path.join(OUT, f"{prefix}-{state}.png")
+        bpy.ops.render.render(write_still=True)
+        print(f"RENDERED {scene.render.filepath}", flush=True)
 scene.render.resolution_percentage = 100
 
 
@@ -1275,6 +1317,15 @@ manifest = {
                          "blur": blur_px(cams["tools" if oid in TOOLS else "desk"], scene.objects[oid])}
                         for oid in interactive]},
     "boardSize": [CORK_W, CORK_H],
+    "tall": {
+        "size": [TALL_X, TALL_Y],
+        "frame": TALL_FRAME_BOX,
+        "image": "tall.png",
+        "boardQuad": [project(cams["tall"], p) for p in BOARD_QUAD],
+        "tools": {"image": "tall-tools.png", "box": TALL_TOOLS_CROP},
+        "ids": {"image": "ids-tall-desk.png", "toolsImage": "ids-tall-tools.png",
+                "objects": [{"id": oid, "tool": oid in TOOLS, "blur": blur_px(cams["tall"], scene.objects[oid])} for oid in interactive]},
+    },
 }
 with open(os.path.join(OUT, "manifest.raw.json"), "w") as fh:
     json.dump(manifest, fh, indent=1)

@@ -8,7 +8,7 @@ import { shuffledNotes, waitingPhotos } from './notes';
 import { photographedScene, photoStatus } from './photo';
 import { catalog, readScene, sameRef, toItem, trinkets, type ContentType, type Ref, type Scene } from './scene';
 import { smallOf } from '#lib/photos.ts';
-import type { Content, Desk, DeskObject, Note, Photo, ToolName, Tools } from '#lib/desk/types.ts';
+import type { Content, Desk, DeskObject, Note, Photo, TallPhoto, ToolName, Tools } from '#lib/desk/types.ts';
 import type { Proof, Setting } from '#lib/desk/darkroom.ts';
 import { DECOR } from '#lib/desk/decor.ts';
 import type { Camera } from '#lib/desk/layout.ts';
@@ -36,6 +36,8 @@ interface Manifest {
 	/** The owner's drawer pulled open (missing from photos taken before 2026-12-24) */
 	tools?: { avif: string; webp: string; box: Tools['box']; hit: string; bare: Tools['bare']; unhung?: Tools['unhung']; objects: ManifestObject[] };
 	camera?: Camera;
+	/** The photo for phones held upright (missing from photos taken before 2026-12-26) */
+	tall?: TallPhoto;
 }
 
 interface ManifestObject {
@@ -242,7 +244,8 @@ export function loadDesk(isOwner = false): Desk | null {
 		objects,
 		notes: boardNotes(),
 		tape: readScene().toolDrawer?.tape ?? '#8fb3a6',
-		tools
+		tools,
+		tall: m.tall ? { ...m.tall, tools: tools && m.tall.tools } : null
 	};
 }
 

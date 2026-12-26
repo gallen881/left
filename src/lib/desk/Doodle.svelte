@@ -60,6 +60,7 @@
 <svg
 	viewBox="0 0 100 100"
 	role="img"
+	data-own-touch
 	aria-label={strokes.length ? `畫了 ${strokes.length} 筆` : '空白的紙，可以在上面畫'}
 	onpointerdown={start}
 	onpointermove={draw}

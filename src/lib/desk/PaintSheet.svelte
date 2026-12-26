@@ -34,7 +34,7 @@
 	});
 </script>
 
-<Sheet bind:element={sheet} {side} accent={look.color} labelledby="paint-title">
+<Sheet bind:element={sheet} {side} accent={look.color} labelledby="paint-title" onpushed={onclose}>
 	<div class="head">
 		<h2 id="paint-title">{title}</h2>
 		{#if studio.painted[surface]}

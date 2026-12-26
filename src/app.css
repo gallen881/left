@@ -35,6 +35,14 @@
 	scrollbar-width: thin;
 }
 
+/* On a phone the large writing is a little smaller, so a title does not break after every few characters */
+@media (max-width: 640px) {
+	:root {
+		--step-2: 1.5rem;
+		--step-3: 1.875rem;
+	}
+}
+
 *,
 *::before,
 *::after {

@@ -4,6 +4,7 @@
 	import { STICKERS, type StickerName } from './notes';
 	import Pin from './Pin.svelte';
 	import Sticker from './Sticker.svelte';
+	import { everyFrame, keepsStill } from './sweep.svelte';
 	import type { Note } from './types';
 
 	let {
@@ -21,6 +22,8 @@
 		landed = null,
 		near = null,
 		tape = null,
+		sweeps = false,
+		edge,
 		onmoved,
 		onopen
 	}: {
@@ -48,6 +51,10 @@
 		near?: number | null;
 		/** The colour of the owner's washi tape */
 		tape?: string | null;
+		/** The board is larger than the screen, so a finger on a note slides the board; it picks the note up by resting on it for a moment */
+		sweeps?: boolean;
+		/** A note is being carried here: slides the board along at the edge of the screen, and returns whether it moved */
+		edge?: (clientX: number, clientY: number, seconds: number) => boolean;
 		/** settled: it was let go, so save right away; not yet while it is being moved step by step with the keyboard */
 		onmoved?: (id: number, x: number, y: number, settled: boolean) => void;
 		onopen?: (id: number) => void;
@@ -56,6 +63,8 @@
 	let pinned = $state<number | null>(null); // The note just put down, whose pin is being pressed back in
 	let held = $state<{ id: number; dx: number; dy: number; x: number; y: number } | null>(null);
 	let press: { id: number; clientX: number; clientY: number; dx: number; dy: number } | null = null;
+	let resting: ReturnType<typeof setTimeout> | undefined;
+	let finger = { x: 0, y: 0 };
 	let dragged = false; // The browser sends a click after a drag ends; that one does not count
 
 	function within(el: HTMLElement, x: number, y: number) {
@@ -71,19 +80,46 @@
 		dragged = false;
 		const [x, y] = toBoard(e.clientX, e.clientY);
 		press = { id: n.id, clientX: e.clientX, clientY: e.clientY, dx: x - n.x, dy: y - n.y };
-		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		const el = e.currentTarget as HTMLElement;
+		finger = { x: e.clientX, y: e.clientY };
+		clearTimeout(resting);
+		if (sweeps && e.pointerType === 'touch') {
+			resting = setTimeout(() => {
+				if (press?.id !== n.id) return;
+				dragged = true;
+				held = { id: n.id, dx: press.dx, dy: press.dy, x: n.x, y: n.y };
+				navigator.vibrate?.(12);
+			}, 300);
+		} else el.setPointerCapture(e.pointerId);
 	}
 
+	// Carried to the edge of the screen, the board slides on below the finger
+	const carrying = $derived(sweeps && held !== null);
+	$effect(() => {
+		if (!carrying) return;
+		return everyFrame((seconds) => {
+			if (!held || !toBoard || !edge?.(finger.x, finger.y, seconds)) return;
+			const el = plane?.querySelector<HTMLElement>(`[data-note="${held.id}"]`);
+			const [x, y] = toBoard(finger.x, finger.y);
+			if (el) held = { ...held, ...within(el, x - held.dx, y - held.dy) };
+		});
+	});
+	let plane = $state<HTMLElement>();
+
 	function drag(e: PointerEvent, n: Note) {
+		finger = { x: e.clientX, y: e.clientY };
 		if (!toBoard || press?.id !== n.id) return;
 		// A slight tremble is not a drag: it means looking closer
 		if (!held && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) < 5) return;
+		// The finger moved on before the note came off the board: it is sliding the board
+		if (!held && sweeps && e.pointerType === 'touch') return void (press = null);
 		dragged = true;
 		const [x, y] = toBoard(e.clientX, e.clientY);
 		held = { id: n.id, dx: press.dx, dy: press.dy, ...within(e.currentTarget as HTMLElement, x - press.dx, y - press.dy) };
 	}
 
 	function drop(n: Note) {
+		clearTimeout(resting);
 		press = null;
 		if (!held) return;
 		const { x, y } = held;
@@ -118,7 +154,9 @@
 </script>
 
 <div
-	class={["plane", mode, { lit }]}
+	class={["plane", mode, { lit, sweeps }]}
+	bind:this={plane}
+	{@attach keepsStill(() => held !== null)}
 	style:width="{boardSize[0] * unit}px"
 	style:height="{boardSize[1] * unit}px"
 	style:transform
@@ -196,7 +234,8 @@
 						onpointerdown={(e) => grab(e, n)}
 						onpointermove={(e) => drag(e, n)}
 						onpointerup={() => drop(n)}
-						onpointercancel={() => (press = held = null)}
+						onpointercancel={() => (clearTimeout(resting), (press = held = null))}
+						oncontextmenu={(e) => sweeps && e.preventDefault()}
 						onkeydown={(e) => nudge(e, n)}
 						onclick={(e) => {
 							e.stopPropagation();
@@ -314,6 +353,13 @@
 		background: none;
 		cursor: grab;
 		touch-action: none;
+	}
+	/* On a phone the finger slides the board first; resting on a note picks it up, instead of selecting its text */
+	.sweeps .hold {
+		touch-action: pan-x pan-y pinch-zoom;
+		-webkit-touch-callout: none;
+		user-select: none;
+		-webkit-user-select: none;
 	}
 	.held .hold {
 		cursor: grabbing;

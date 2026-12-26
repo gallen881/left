@@ -38,6 +38,11 @@
 		padding: 0;
 		list-style: none;
 	}
+	@media (max-width: 640px) {
+		.prints {
+			gap: 1.8rem;
+		}
+	}
 	.prints li {
 		padding: 12px 12px 4px;
 		background: #fffdf9;
