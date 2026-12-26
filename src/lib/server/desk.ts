@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { asc, count, desc, eq, type SQL } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
+import { addressOf } from './address';
 import { db, schema, DATA_DIR } from './db';
 import { noteHtml, plain, articleHtml } from './markdown';
 import { shuffledNotes, waitingPhotos } from './notes';
@@ -102,11 +103,11 @@ function resolve({ id, ref, kind }: ManifestObject, m: Manifest): Content | null
 		const away = (type: ContentType) => (row: { id: number; slug?: string }) => !m.objects.some((o) => sameRef(o.ref, type, row));
 		const items: Extract<Content, { type: 'drawer' }>['items'] = [];
 		for (const a of db.select().from(schema.articles).orderBy(desc(schema.articles.publishedAt)).all().filter(away('article')))
-			items.push({ kind: 'article', title: a.title, date: formatDate(a.publishedAt), href: `/articles/${a.slug}`, isDemo: a.isDemo });
+			items.push({ kind: 'article', title: a.title, date: formatDate(a.publishedAt), href: addressOf('article', a), isDemo: a.isDemo });
 		for (const e of db.select().from(schema.essays).orderBy(desc(schema.essays.publishedAt)).all().filter(away('essay')))
-			items.push({ kind: 'essay', title: plain(e.body, 24), date: formatDate(e.publishedAt), href: `/essays/${e.id}`, isDemo: e.isDemo });
+			items.push({ kind: 'essay', title: plain(e.body, 24), date: formatDate(e.publishedAt), href: addressOf('essay', e), isDemo: e.isDemo });
 		for (const a of db.select().from(schema.albums).orderBy(desc(schema.albums.publishedAt)).all().filter(away('album')))
-			items.push({ kind: 'album', title: a.title, date: formatDate(a.publishedAt), href: `/albums/${a.slug}`, isDemo: a.isDemo });
+			items.push({ kind: 'album', title: a.title, date: formatDate(a.publishedAt), href: addressOf('album', a), isDemo: a.isDemo });
 		return { type: 'drawer', items };
 	}
 	if (kind === 'board') {
@@ -118,13 +119,13 @@ function resolve({ id, ref, kind }: ManifestObject, m: Manifest): Content | null
 		const where = ref.slug ? eq(schema.articles.slug, ref.slug) : eq(schema.articles.id, ref.id ?? -1);
 		const a = db.select().from(schema.articles).where(where).get();
 		return a
-			? { type: 'article', title: a.title, summary: a.summary, date: formatDate(a.publishedAt), href: `/articles/${a.slug}`, isDemo: a.isDemo }
+			? { type: 'article', title: a.title, summary: a.summary, date: formatDate(a.publishedAt), href: addressOf('article', a), isDemo: a.isDemo }
 			: null;
 	}
 	if (ref.type === 'essay') {
 		const e = db.select().from(schema.essays).where(eq(schema.essays.id, ref.id ?? -1)).get();
 		return e
-			? { type: 'essay', html: articleHtml(e.body), excerpt: plain(e.body, 18), date: formatDate(e.publishedAt), href: `/essays/${e.id}`, isDemo: e.isDemo }
+			? { type: 'essay', html: articleHtml(e.body), excerpt: plain(e.body, 18), date: formatDate(e.publishedAt), href: addressOf('essay', e), isDemo: e.isDemo }
 			: null;
 	}
 	if (ref.type === 'album') {
@@ -136,7 +137,7 @@ function resolve({ id, ref, kind }: ManifestObject, m: Manifest): Content | null
 			title: a.title,
 			description: a.description,
 			date: formatDate(a.publishedAt),
-			href: `/albums/${a.slug}`,
+			href: addressOf('album', a),
 			photos: albumPhotos(a.id, 4),
 			count: countRows(schema.photos, eq(schema.photos.albumId, a.id)),
 			isDemo: a.isDemo

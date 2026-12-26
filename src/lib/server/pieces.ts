@@ -11,6 +11,7 @@ const TABLES = { article: schema.articles, essay: schema.essays, album: schema.a
 export interface Piece {
 	type: ContentType;
 	id: number;
+	code: string;
 	slug: string;
 	title: string;
 	summary: string;
@@ -25,14 +26,14 @@ export function findPiece(name: string): Piece | null {
 	const none = { slug: '', title: '', summary: '', body: '', photos: [] };
 	if (type === 'album') {
 		const a = db.select().from(schema.albums).where(eq(schema.albums.id, id)).get();
-		return a ? { ...none, type, id, slug: a.slug, title: a.title, summary: a.description, photos: albumFiles(id) } : null;
+		return a ? { ...none, type, id, code: a.code, slug: a.slug, title: a.title, summary: a.description, photos: albumFiles(id) } : null;
 	}
 	if (type === 'essay') {
 		const e = db.select().from(schema.essays).where(eq(schema.essays.id, id)).get();
-		return e ? { ...none, type, id, body: e.body } : null;
+		return e ? { ...none, type, id, code: e.code, body: e.body } : null;
 	}
 	const a = db.select().from(schema.articles).where(eq(schema.articles.id, id)).get();
-	return a ? { ...none, type: 'article', id, slug: a.slug, title: a.title, summary: a.summary, body: a.body } : null;
+	return a ? { ...none, type: 'article', id, code: a.code, slug: a.slug, title: a.title, summary: a.summary, body: a.body } : null;
 }
 
 const albumFiles = (id: number) =>

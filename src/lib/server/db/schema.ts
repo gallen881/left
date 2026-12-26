@@ -31,6 +31,9 @@ export const sessions = sqliteTable('sessions', {
 /** Articles: a book on the desk. Those not in the photo are in the right drawer, so archived is no longer used (drop the column once the old version of the site has stopped). */
 export const articles = sqliteTable('articles', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
+	/** The random code in its address */
+	code: text('code').notNull().default('').unique(),
+	/** The address it had before codes, which still leads to it, and its name in the starting scene. Pieces written since then repeat the code. */
 	slug: text('slug').notNull().unique(),
 	title: text('title').notNull(),
 	summary: text('summary').notNull(),
@@ -43,6 +46,10 @@ export const articles = sqliteTable('articles', {
 /** Essays: a sticky note on the desk. archived is no longer used, as above. */
 export const essays = sqliteTable('essays', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
+	/** The random code in its address */
+	code: text('code').notNull().default('').unique(),
+	/** Written before codes, when the id was the address: that address still leads to it. Never set for new essays, whose ids are not public. */
+	numbered: integer('numbered', { mode: 'boolean' }).notNull().default(false),
 	body: text('body').notNull(),
 	publishedAt: integer('published_at', { mode: 'timestamp' }).notNull(),
 	archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
@@ -52,6 +59,9 @@ export const essays = sqliteTable('essays', {
 /** Albums: a photo album on the desk. */
 export const albums = sqliteTable('albums', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
+	/** The random code in its address */
+	code: text('code').notNull().default('').unique(),
+	/** The address it had before codes, which still leads to it, and its name in the starting scene. Pieces written since then repeat the code. */
 	slug: text('slug').notNull().unique(),
 	title: text('title').notNull(),
 	description: text('description').notNull().default(''),

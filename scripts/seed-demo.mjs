@@ -6,6 +6,7 @@ import Database from 'better-sqlite3';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
+import { newCode } from '../src/lib/server/address.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const dataDir = path.resolve(process.env.DATA_DIR ?? path.join(ROOT, 'data'));
@@ -215,17 +216,17 @@ db.transaction(() => {
 	for (const t of ['notes', 'articles', 'essays']) db.prepare(`DELETE FROM ${t} WHERE is_demo = 1`).run();
 	db.prepare('DELETE FROM albums WHERE is_demo = 1').run();
 
-	const ia = db.prepare(`INSERT INTO articles (slug, title, summary, body, published_at, archived, is_demo)
-		VALUES (?, ?, ?, ?, ?, ?, 1)`);
-	for (const a of articles) ia.run(a.slug, a.title, a.summary, a.body, day(a.date), a.archived ? 1 : 0);
+	const ia = db.prepare(`INSERT INTO articles (code, slug, title, summary, body, published_at, archived, is_demo)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 1)`);
+	for (const a of articles) ia.run(newCode(), a.slug, a.title, a.summary, a.body, day(a.date), a.archived ? 1 : 0);
 
 	// essays have no slug, so the starting scene refers to them by id: keep demo ids stable
-	const ie = db.prepare('INSERT INTO essays (id, body, published_at, is_demo) VALUES (?, ?, ?, 1)');
-	for (const [i, e] of essays.entries()) ie.run(i + 1, e.body, day(e.date));
+	const ie = db.prepare('INSERT INTO essays (id, code, body, published_at, is_demo) VALUES (?, ?, ?, ?, 1)');
+	for (const [i, e] of essays.entries()) ie.run(i + 1, newCode(), e.body, day(e.date));
 
 	const albumId = db
-		.prepare('INSERT INTO albums (slug, title, description, published_at, is_demo) VALUES (?, ?, ?, ?, 1)')
-		.run(album.slug, album.title, album.description, day(album.date)).lastInsertRowid;
+		.prepare('INSERT INTO albums (code, slug, title, description, published_at, is_demo) VALUES (?, ?, ?, ?, ?, 1)')
+		.run(newCode(), album.slug, album.title, album.description, day(album.date)).lastInsertRowid;
 	const ip = db.prepare('INSERT INTO photos (album_id, file, width, height, caption, position) VALUES (?, ?, ?, ?, ?, ?)');
 	for (const p of photoRows) ip.run(albumId, p.file, p.width, p.height, p.caption, p.position);
 

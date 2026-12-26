@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { ALBUM_MAX, type AlbumPhoto } from '#lib/photos.ts';
+import { addressOf, newCode } from '#lib/server/address.ts';
 import { requireAdmin } from '#lib/server/auth.ts';
 import { db, schema } from '#lib/server/db/index.ts';
 import { articleHtml, plain } from '#lib/server/markdown.ts';
@@ -21,15 +22,6 @@ export const load: PageServerLoad = ({ params, locals, setHeaders }) => {
 	const was = find(params.piece);
 	return { minutes: photoMinutes(), full: was ? [] : deskIsFullFor(), was: was && { type: was.type, title: was.title, summary: was.summary, body: was.body, photos: was.photos } };
 };
-
-/** Turns a title into an address: keeps letters of any script and digits, replaces the rest with hyphens, and adds a number when it is taken. */
-function slugFor(table: typeof articles | typeof albums, title: string): string {
-	const base = title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || (table === albums ? 'album' : 'article');
-	for (let n = 1; ; n++) {
-		const slug = n === 1 ? base : `${base}-${n}`;
-		if (!db.select({ id: table.id }).from(table).where(eq(table.slug, slug)).get()) return slug;
-	}
-}
 
 function readPhotos(v: FormDataEntryValue | null): AlbumPhoto[] {
 	try {
@@ -86,15 +78,17 @@ export const actions: Actions = {
 
 		// Demo content the owner has rewritten is their own content
 		const isDemo = false;
-		let id = was?.id ?? 0, slug = was?.slug ?? '';
+		// The address is given once and never changes, whatever happens to the title
+		const code = was?.code ?? newCode();
+		let id = was?.id ?? 0;
 		if (type === 'article') {
 			if (was) db.update(articles).set({ title, summary, body, isDemo }).where(eq(articles.id, id)).run();
-			else ({ id } = db.insert(articles).values({ slug: (slug = slugFor(articles, title)), title, summary, body, publishedAt }).returning({ id: articles.id }).get());
+			else ({ id } = db.insert(articles).values({ code, slug: code, title, summary, body, publishedAt }).returning({ id: articles.id }).get());
 		} else if (type === 'essay') {
 			if (was) db.update(essays).set({ body, isDemo }).where(eq(essays.id, id)).run();
-			else ({ id } = db.insert(essays).values({ body, publishedAt }).returning({ id: essays.id }).get());
+			else ({ id } = db.insert(essays).values({ code, body, publishedAt }).returning({ id: essays.id }).get());
 		} else {
-			if (!was) ({ id } = db.insert(albums).values({ slug: (slug = slugFor(albums, title)), title, publishedAt }).returning({ id: albums.id }).get());
+			if (!was) ({ id } = db.insert(albums).values({ code, slug: code, title, publishedAt }).returning({ id: albums.id }).get());
 			if (!fillAlbum(id, draft.photos)) {
 				if (!was) db.delete(albums).where(eq(albums.id, id)).run();
 				return fail(400, { ...draft, message: '有一張相片已經不在了，請拿掉再試一次。' });
@@ -103,6 +97,6 @@ export const actions: Actions = {
 		}
 		// New pieces can be found in the right drawer at once; being on the desk needs a new photo, and they move there when it is done
 		if (!was && draft.place && putOnDesk(type, id)) takePhoto();
-		redirect(303, type === 'essay' ? `/essays/${id}` : `/${type}s/${encodeURIComponent(slug)}`);
+		redirect(303, addressOf(type, { code }));
 	}
 };
