@@ -131,8 +131,9 @@
 	});
 	const lift = $derived.by(() => {
 		if (!subject || !covered.height) return 0;
-		const f = view === 'board' ? boardFit : deskFit;
-		const top = f.y + subject[1] * f.scale, bottom = f.y + subject[3] * f.scale;
+		const [f, sweep] = view === 'board' ? [boardFit, boardSweep] : [deskFit, deskSweep];
+		const y = f.y - untrack(() => sweep.y); // Where it is when the sheet comes; sliding the photo after that must not move it back
+		const top = y + subject[1] * f.scale, bottom = y + subject[3] * f.scale;
 		const room = vh - covered.height;
 		// Up until there is a little air below it, but its top stays on screen, and never further than the sheet reaches
 		return Math.round(Math.max(0, Math.min(bottom + 26 - room, top - 24, covered.height)));
