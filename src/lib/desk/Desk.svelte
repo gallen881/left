@@ -246,6 +246,11 @@
 			// Picking up the brush opens the samples for the desk first: seeing them shows what can be changed
 			if (tool === 'paint') pick('desk.top', 0);
 		}
+		else if (tool === 'usb') {
+			trouble = '';
+			if (desk.tools?.things.some((t) => t.kind === 'article')) location.assign('/tools/articles'); // Answered with a file, so the page stays
+			else trouble = '還沒有文章。';
+		}
 		else if (tool === 'lock' && (await call('POST', '/tools/lock'))) {
 			focused = null;
 			sliding = false;
@@ -602,7 +607,7 @@
 					style:top="{t.box[1]}px"
 					width={t.box[2] - t.box[0]}
 					height={t.box[3] - t.box[1]}
-					alt="左邊的抽屜拉開了，裡面有紙筆、一捲紙膠帶、一罐油漆和刷子、一顆燈泡、一盒擺飾、信封和打開的鎖"
+					alt="左邊的抽屜拉開了，裡面有紙筆、一捲紙膠帶、一罐油漆和刷子、一顆燈泡、一盒擺飾、信封、隨身碟和打開的鎖"
 				/>
 			</picture>
 		{/if}
