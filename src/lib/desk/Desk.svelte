@@ -1,8 +1,3 @@
-<script lang="ts" module>
-	/** On a phone: which part of the desk was in view, for coming back from an article. Only the browser writes it */
-	let left: { x: number; y: number } | null = null;
-</script>
-
 <script lang="ts">
 	// The home page: one pre-rendered photo of a miniature desk, plus the exact outline of every object.
 	// The mouse uses the hit map to tell what it points at; the keyboard walks through the objects with invisible buttons on the photo.
@@ -23,14 +18,26 @@
 	import { Sweep } from './sweep.svelte';
 	import Tape from './Tape.svelte';
 	import Sketch from '../Sketch.svelte';
-	import { fitTransform, frameIn, lerpQuad, mapPoint, onScreen, planeToQuad, shifted, warp } from './geometry';
+	import { fit, fitTransform, frameIn, lerpQuad, mapPoint, onScreen, planeToQuad, shifted, slide, SMALLEST, warp, type Framing } from './geometry';
 	import type { Desk, DeskObject, PhotoStatus, ToolName } from './types';
+	import { standing, UPRIGHT } from './upright';
 
-	let { desk, initialView = 'desk' }: { desk: Desk; initialView?: 'desk' | 'board' } = $props();
+	let { desk: data, initialView = 'desk' }: { desk: Desk; initialView?: 'desk' | 'board' } = $props();
+
+	let look = $state(false); // The browser has taken over and knows the size of the screen
+	let plan = $state.raw<Arrangement | null>(null); // Set while the tape is in hand
+	let studio = $state.raw<Studio | null>(null); // Set while the brush or the light bulb is in hand
+	const busy = $derived(!!plan || !!studio);
+
+	// A phone held upright shows its own photo, taken from higher up. For moving, painting and lighting things there is only the one everybody else sees
+	const upright = new MediaQuery(UPRIGHT);
+	const stands = $derived(look && upright.current && !!data.tall && !busy);
+	const desk = $derived(stands ? standing(data) : data);
 
 	const UNIT = 10; // px per cm on the board plane
 	const W = $derived(desk.size[0]);
 	const H = $derived(desk.size[1]);
+	const [boardW, boardH] = $derived(data.size);
 
 	let vw = $state(0);
 	let vh = $state(0);
@@ -46,7 +53,6 @@
 	let deskPhoto = $state<HTMLImageElement>();
 	let boardPhoto = $state<HTMLImageElement>();
 	let intro = $state(false);
-	let look = $state(false); // The browser has taken over and knows the size of the screen
 	let pushedBoard = false;
 
 	let deskStage = $state<HTMLElement>();
@@ -55,6 +61,7 @@
 
 	// What must stay in view: in the whole view, everything on the desk (with the board and the drawers) plus a small margin; in the close-up, the cork plus a border.
 	const keepDesk = $derived.by<[number, number, number, number]>(() => {
+		if (stands) return desk.frame;
 		const b = desk.objects.map((o) => o.bbox);
 		const pad = 0.025 * (desk.frame[2] - desk.frame[0]);
 		return [
@@ -70,9 +77,32 @@
 		return [Math.min(q[0][0], q[3][0]) - pad, Math.min(q[0][1], q[1][1]) - pad, Math.max(q[1][0], q[2][0]) + pad, Math.max(q[2][1], q[3][1]) + pad];
 	});
 	const view0 = $derived<[number, number]>([vw || desk.frame[2] - desk.frame[0], vh || desk.frame[3] - desk.frame[1]]);
-	const deskFit = $derived(frameIn(view0[0], view0[1], W, H, desk.frame, keepDesk));
+	const wholeFit = $derived(fit(view0[0], view0[1], W, H, desk.frame, keepDesk));
+	/** The whole desk is in view, but the things on it are too small to tell apart with a finger */
+	const small = $derived(wholeFit.scale < SMALLEST);
+	/** Come close to this thing, and to what is around it */
+	let close = $state<string | null>(page.state.close ?? null);
+	let stepping = $state(false); // The camera is on its way there or back
+	let crowdBefore: number[] | null = null; // What the camera is close to may go away, such as the tools when the drawer is locked
+	const crowd = $derived.by<number[] | null>(() => {
+		if (!small || busy || !close) return null;
+		const o = all.find((o) => o.id === close);
+		if (!o) return crowdBefore;
+		const near = 6 / wholeFit.scale;
+		const drawer = (k: string) => k === 'tool' || k === 'envelope'; // What is in the drawer belongs together
+		const boxes = all
+			.filter((p) => p.kind !== 'board' && (p === o || (drawer(o.kind) && drawer(p.kind)) || (p.bbox[0] < o.bbox[2] + near && p.bbox[2] > o.bbox[0] - near && p.bbox[1] < o.bbox[3] + near && p.bbox[3] > o.bbox[1] - near)))
+			.map((p) => p.bbox);
+		return (crowdBefore = [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))]);
+	});
+	const deskFit = $derived.by<Framing>(() => {
+		if (busy) return frameIn(view0[0], view0[1], W, H, desk.frame, keepDesk);
+		if (!crowd) return { ...wholeFit, track: view0, sweeps: false };
+		const fills = Math.min((view0[0] * 0.86) / (crowd[2] - crowd[0]), (view0[1] * 0.6) / (crowd[3] - crowd[1]));
+		return slide(view0[0], view0[1], W, H, keepDesk, Math.min(1.1, Math.max(wholeFit.scale * 1.8, fills)));
+	});
 	// The note pad hangs at the bottom right: slid all the way over, there is bare wall below it and not a note
-	const boardFit = $derived(frameIn(view0[0], view0[1], W, H, desk.frame, keepBoard, 90));
+	const boardFit = $derived(frameIn(view0[0], view0[1], boardW, boardH, data.frame, keepBoard, 90));
 
 	// On a phone the photo is larger than the screen and slides: these say which part is in view
 	const deskSweep = new Sweep();
@@ -116,9 +146,9 @@
 		});
 	});
 	// When the photo does not fill the window, its edges are feathered into an enlarged, blurred copy of itself behind
-	const feather = (f: { scale: number }) => ({
-		'feather-x': W * f.scale < view0[0] - 1,
-		'feather-y': H * f.scale < view0[1] - 1
+	const feather = (f: { scale: number }, w: number, h: number) => ({
+		'feather-x': w * f.scale < view0[0] - 1,
+		'feather-y': h * f.scale < view0[1] - 1
 	});
 
 	// Keyboard order: books first (the main action), then albums, sticky notes and drawers, and the board last
@@ -140,19 +170,39 @@
 	onMount(() => {
 		look = true;
 		if (deskPhoto && !deskPhoto.complete) deskLoaded = false;
-		// Once the photo has the size that belongs to this screen: slide to where it was left.
-		// Held sideways, the board is at the top and the desk below it, so start at the desk
-		tick().then(() => {
-			if (left) deskSweep.to(left.x, left.y);
-			else if (deskFit.track[1] > vh + 1) {
-				const highest = Math.min(...desk.objects.filter((o) => o.kind !== 'board').map((o) => o.bbox[1]));
-				deskSweep.to(0, deskFit.y + highest * deskFit.scale - 14);
-			}
-			placed = true;
-			if (deskLoaded) deskShown();
-		});
+		if (deskLoaded) deskShown();
 		if (boardPhoto && !boardPhoto.complete) boardLoaded = false;
 		draft.name = localStorage.getItem('note-name') ?? '';
+	});
+
+	/** Which part of a photo that is larger than the screen to begin with */
+	function settle() {
+		if (crowd) deskSweep.to(deskFit.x + ((crowd[0] + crowd[2]) / 2) * deskFit.scale - vw / 2, deskFit.y + ((crowd[1] + crowd[3]) / 2) * deskFit.scale - vh / 2);
+		else if (deskFit.track[1] > vh + 1) {
+			// Held sideways, the board is at the top and the desk below it, so start at the desk
+			const highest = Math.min(...desk.objects.filter((o) => o.kind !== 'board').map((o) => o.bbox[1]));
+			deskSweep.to(0, deskFit.y + highest * deskFit.scale - 14);
+		} else deskSweep.to(0, 0);
+	}
+	const framing = $derived(`${stands} ${busy} ${crowd ? close : ''} ${vw} ${vh}`);
+	$effect(() => {
+		void framing;
+		tick().then(settle); // Once the photo has its new size
+	});
+
+	// Turning the phone, or picking up a tool, changes to the other photo: it develops too
+	const photoShown = $derived(desk.desk.webp);
+	let photoBefore: string | null = null;
+	$effect(() => {
+		if (!look) return;
+		if (photoBefore && photoBefore !== photoShown) {
+			deskLoaded = false; // Until it has loaded
+		}
+		photoBefore = photoShown;
+	});
+	// With the drawer open, a tool may be picked up at any moment, and that needs the other photo
+	$effect(() => {
+		if (stands && data.tools && deskPhoto?.currentSrc.endsWith('.avif')) for (const file of [data.desk.avif, data.tools.avif]) new Image().src = data.base + file;
 	});
 
 	// The hit map changes too when the drawer opens or a new photo arrives
@@ -200,17 +250,42 @@
 
 	/** The last thing used was a finger, not a mouse or the keyboard */
 	let touching = false;
+	/** Where it came down. The browser moves a tap onto the nearest button, which among thin book spines is often the wrong one */
+	let finger = { clientX: 0, clientY: 0 };
+	type Spot = typeof finger;
 	/** A finger is about 20 px across; the hit map is smaller than the photo */
-	const touched = (e: MouseEvent) => objectAt(...toPhoto(e.clientX, e.clientY), touching ? Math.round(11 / deskFit.scale / desk.hit.scale) : 3);
+	const touched = (e: Spot) => objectAt(...toPhoto(e.clientX, e.clientY), touching ? Math.round(11 / deskFit.scale / desk.hit.scale) : 3);
+
+	/** What a finger pressed on. With the whole desk on a small screen there may be several things under it: then which of them is not clear. */
+	function pressed(e: Spot): { o: DeskObject | null; unclear?: boolean } {
+		const o = touched(e);
+		if (!touching || !small || crowd || o?.kind === 'board') return { o };
+		const [x, y] = toPhoto(e.clientX, e.clientY).map((v) => v / desk.hit.scale);
+		const r = 15 / deskFit.scale / desk.hit.scale;
+		const counts = new Map<number, number>();
+		let sum = 0;
+		for (let dy = -r; dy <= r; dy += 2)
+			for (let dx = -r; dx <= r; dx += 2) {
+				if (dx * dx + dy * dy > r * r) continue;
+				const n = indexAt(Math.floor(x + dx), Math.floor(y + dy));
+				const kind = byIndex.get(n)?.content.type;
+				if (!kind || kind === 'board' || kind === 'decor') continue;
+				counts.set(n, (counts.get(n) ?? 0) + 1);
+				sum++;
+			}
+		if (counts.size < 2) return { o };
+		const [n, most] = [...counts].sort((a, b) => b[1] - a[1])[0];
+		const main = byIndex.get(n)!;
+		return o === main && most > sum * 0.8 ? { o } : { o: main, unclear: true };
+	}
 
 	// A finger cannot hover: resting on something lights it up and shows its name, and letting go opens it. A finger that slides away only looked around.
 	let resting: ReturnType<typeof setTimeout> | undefined;
 	function onpointerdown(e: PointerEvent) {
-		deskSweep.stop();
-		if (!touching || view !== 'desk' || moving || busy) return;
-		const o = touched(e);
+		if (!touching || view !== 'desk' || moving || stepping || busy) return;
+		const { o, unclear } = pressed(e);
 		clearTimeout(resting);
-		if (o && o.content.type !== 'decor') resting = setTimeout(() => (hovered = o.id), 90);
+		if (o && !unclear && o.content.type !== 'decor') resting = setTimeout(() => (hovered = o.id), 90);
 	}
 	function letGo() {
 		clearTimeout(resting);
@@ -218,17 +293,20 @@
 	}
 
 	function onpointermove(e: PointerEvent) {
-		if (view !== 'desk' || moving || busy || e.pointerType === 'touch') return;
+		if (view !== 'desk' || moving || stepping || busy || e.pointerType === 'touch') return;
 		const o = objectAt(...toPhoto(e.clientX, e.clientY));
 		hovered = o && o.content.type !== 'decor' ? o.id : null; // Decorations are only for looks and do not react to the pointer
 	}
 
 	function onclick(e: MouseEvent) {
-		if (view !== 'desk' || moving || busy) return;
-		const o = touched(e);
-		if (o?.kind === 'board') aimed = mapPoint(desk.desk.boardQuad, desk.board.boardQuad, toPhoto(e.clientX, e.clientY));
-		if (o && o.content.type !== 'decor') open(o);
-		else opened = null;
+		if (view !== 'desk' || moving || stepping || busy) return;
+		const at = touching ? finger : e;
+		const { o, unclear } = pressed(at);
+		if (o?.kind === 'board') aimed = mapPoint(desk.desk.boardQuad, desk.board.boardQuad, toPhoto(at.clientX, at.clientY));
+		if (o && unclear) comeClose(o.id);
+		else if (o && o.content.type !== 'decor') open(o);
+		else if (opened || !crowd) opened = null;
+		else stepBack();
 	}
 	/** The place on the board that was pressed: on a phone, that is the part to come close to */
 	let aimed: [number, number] | null = null;
@@ -255,11 +333,8 @@
 	}
 
 	// ------------------------------------------------------------ the owner's drawer
-	let plan = $state.raw<Arrangement | null>(null); // Set while the tape is in hand
-	let studio = $state.raw<Studio | null>(null); // Set while the brush or the light bulb is in hand
 	/** The decoration box is open: things can be moved as with the tape, and there is also the box */
 	let boxOpen = $state(false);
-	const busy = $derived(!!plan || !!studio);
 	/** The code for the paint and light tools: fetched as soon as the drawer opens, so there is no wait when they are picked up */
 	let kit = $state.raw<typeof import('./retouching') | null>(null);
 	const unpack = async () => (kit ??= await import('./retouching'));
@@ -309,6 +384,7 @@
 		await tick();
 		const first = desk.tools?.objects[0];
 		if (first) buttons[first.id]?.focus({ preventScroll: true });
+		if (first && small && !close) comeClose(first.id); // The tools in it are small: come closer as it opens
 	}
 
 	async function use(tool: ToolName) {
@@ -336,6 +412,7 @@
 			sliding = false;
 			await refreshAll();
 			await tick();
+			if (crowd) stepBack(); // There is nothing left to be close to
 			buttons.tools?.focus({ preventScroll: true });
 		}
 	}
@@ -512,11 +589,41 @@
 	// ------------------------------------------------------------ desk <-> board
 	const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+	let pushedClose = false;
+	function comeClose(id: string) {
+		pushedClose = true;
+		goto('/', { state: { view: 'desk', close: id }, shallow: true });
+	}
+	function stepBack() {
+		if (pushedClose) {
+			pushedClose = false;
+			history.back();
+		} else goto('/', { state: { view: 'desk' }, shallow: true });
+	}
+
+	$effect(() => {
+		const target = page.state.close ?? null;
+		if (view === 'desk' && page.state.view !== 'board' && !moving && !stepping && target !== close) untrack(() => step(target));
+	});
+
+	/** The camera comes close to something on the desk, or steps back: from where the photo was to where it is now */
+	async function step(target: string | null) {
+		const from = deskSeen;
+		hovered = opened = null;
+		close = target;
+		await tick();
+		settle();
+		if (!deskStage || !vw || reduceMotion()) return;
+		stepping = true;
+		const start = { scale: from.scale, x: from.x + deskSweep.x, y: from.y + deskSweep.y };
+		await deskStage.animate([{ transform: fitTransform(start) }, { transform: fitTransform(deskFit) }], { duration: 560, easing: 'cubic-bezier(0.45, 0, 0.15, 1)' }).finished.catch(() => {});
+		stepping = false;
+	}
+
 	/** A mouse wheel only turns up and down; in a narrow window it slides the photo sideways */
 	function sideways(e: WheelEvent, sweep: Sweep) {
 		const { el } = sweep;
 		if (!el || e.ctrlKey || el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
-		sweep.stop();
 		el.scrollLeft += e.deltaY;
 	}
 
@@ -561,7 +668,6 @@
 			boardSweep.to(boardFit.x + x * boardFit.scale - vw / 2, boardFit.y + y * boardFit.scale - vh / 2);
 		}
 		aimed = null;
-		deskSweep.stop();
 		const closeUp = onScreen(desk.board.boardQuad, boardSeen);
 		const wide = onScreen(desk.desk.boardQuad, deskSeen);
 		const quick = reduceMotion();
@@ -611,32 +717,29 @@
 		else if (writing) stopWriting();
 		else if (near !== null) putNear();
 		else if (view === 'board' && !moving) leaveBoard();
+		else if (crowd && !stepping) stepBack();
 		else if (picked) stopPicking();
 		else if (plan ? !plan.changed : studio && !studio.changed) putDown();
 	}
 
 	// ------------------------------------------------------------ first load
 	let introPlayed = false;
-	let placed = false;
 	function deskShown() {
 		deskLoaded = true;
-		if (!placed) return;
 		if (view === 'desk' && !introPlayed) {
 			introPlayed = true;
 			intro = true;
 			setTimeout(() => (intro = false), 1700);
-			// On a phone the first look goes a little to the side and back: the desk goes on over there
-			if (deskFit.sweeps && !left && !reduceMotion()) {
-				const down = deskFit.track[1] > vh + 1;
-				deskSweep.peek(down ? 0 : 72, down ? -72 : 0);
-			}
 		}
 	}
+
+	/** The photo a phone held upright gets, for the first picture: the page as the server sent it does not know the screen */
+	const first = $derived(data.tall ? { size: data.tall.size, keep: data.tall.frame, boardQuad: data.tall.view.boardQuad } : { size: data.size, keep: data.frame, boardQuad: data.desk.boardQuad });
 
 	// Labels go above the object, or below when there is no room above.
 	let tagWidth = $state(0);
 	const tag = $derived.by(() => {
-		if (view !== 'desk' || moving) return null;
+		if (view !== 'desk' || moving || stepping) return null;
 		const at = busy ? hint && { text: hint.text, bbox: [hint.x, hint.y, hint.x, hint.y + 40] } : active && { text: active.label, bbox: active.bbox };
 		if (!at) return null;
 		const [x0, y0, x1, y1] = at.bbox;
@@ -654,7 +757,10 @@
 	});
 </script>
 
-<svelte:window {onkeydown} onpointerdowncapture={(e) => (touching = e.pointerType === 'touch')} />
+<svelte:window {onkeydown} onpointerdowncapture={(e) => {
+	touching = e.pointerType === 'touch';
+	finger = { clientX: e.clientX, clientY: e.clientY };
+}} />
 
 <svelte:head>
 	<!-- The browser's own bars take the colour of the top of the photo -->
@@ -665,12 +771,16 @@
 	class={['room', { first: !look }]}
 	bind:clientWidth={vw}
 	bind:clientHeight={vh}
-	style:--desk-x="{-Math.max(0, keepDesk[0])}px"
-	style:--desk-y="{-Math.max(0, keepDesk[1])}px"
-	style:--desk-high="{Math.min(H, keepDesk[3]) - Math.max(0, keepDesk[1])}px"
+	style:--desk-w="{first.size[0]}px"
+	style:--desk-h="{first.size[1]}px"
+	style:--desk-wide="{first.keep[2] - first.keep[0]}px"
+	style:--desk-high="{first.keep[3] - first.keep[1]}px"
+	style:--desk-cx="{(first.keep[0] + first.keep[2]) / 2}px"
+	style:--desk-cy="{(first.keep[1] + first.keep[3]) / 2}px"
+	style:--desk-board={planeToQuad(desk.boardSize[0] * UNIT, desk.boardSize[1] * UNIT, first.boardQuad)}
 	style:--board-x="{-Math.max(0, keepBoard[0])}px"
 	style:--board-y="{-Math.max(0, keepBoard[1])}px"
-	style:--board-high="{Math.min(H, keepBoard[3]) - Math.max(0, keepBoard[1])}px"
+	style:--board-high="{Math.min(boardH, keepBoard[3]) - Math.max(0, keepBoard[1])}px"
 >
 	<h1 class="visually-hidden">書桌</h1>
 	<p class="visually-hidden">
@@ -692,17 +802,14 @@
 		class={['pan', { sweeps: deskFit.sweeps, away: view !== 'desk' && !moving, still: moving }]}
 		bind:this={deskSweep.el}
 		style:translate="0 {view === 'desk' ? -lift : 0}px"
-		onscroll={() => {
-			deskSweep.look();
-			if (deskFit.sweeps && !moving && placed) left = { x: deskSweep.x, y: deskSweep.y };
-		}}
+		onscroll={deskSweep.look}
 		onwheel={(e) => sideways(e, deskSweep)}
 	>
 	<div class="track" style:width="{deskFit.track[0]}px" style:height="{deskFit.track[1]}px">
 	<!-- Whole view: what the mouse points at is decided by the object index image rendered with the photo -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div
-		class={["stage", "desk-stage", feather(deskFit), { away: view !== 'desk' && !moving, moving, developed: deskLoaded, pointing: hovered !== null }]}
+		class={["stage", "desk-stage", feather(deskFit, W, H), { away: view !== 'desk' && !moving, moving, developed: deskLoaded, pointing: hovered !== null }]}
 		bind:this={deskStage}
 		{onpointerdown}
 		{onpointermove}
@@ -717,11 +824,16 @@
 	>
 		<img class="lqip" src={desk.desk.lqip} alt="" aria-hidden="true" />
 		<picture>
-			<source srcset="{desk.base}{desk.desk.avif}" type="image/avif" />
+			<!-- The browser picks the photo for this screen by itself, also before the page has taken over -->
+			{#if data.tall && !busy}
+				<source media={UPRIGHT} srcset="{data.base}{data.tall.view.avif}" type="image/avif" />
+				<source media={UPRIGHT} srcset="{data.base}{data.tall.view.webp}" type="image/webp" />
+			{/if}
+			<source srcset="{data.base}{data.desk.avif}" type="image/avif" />
 			<img
 				class={["photo", { ready: deskLoaded }]}
 				bind:this={deskPhoto}
-				src="{desk.base}{desk.desk.webp}"
+				src="{data.base}{data.desk.webp}"
 				width={W}
 				height={H}
 				alt="早晨窗光下的一張木頭書桌，上方牆上掛著軟木布告欄"
@@ -878,10 +990,10 @@
 	<!-- The board close-up. Clicking an empty spot puts the note being looked at back -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div
-		class={["stage", "board-stage", feather(boardFit), { away: view !== 'board' && !moving, moving, developed: boardLoaded }]}
+		class={["stage", "board-stage", feather(boardFit, boardW, boardH), { away: view !== 'board' && !moving, moving, developed: boardLoaded }]}
 		bind:this={boardStage}
-		style:width="{W}px"
-		style:height="{H}px"
+		style:width="{boardW}px"
+		style:height="{boardH}px"
 		style:transform={fitTransform(boardFit)}
 		inert={view !== 'board'}
 		onclick={() => (near = null)}
@@ -893,8 +1005,8 @@
 				class={["photo", { ready: boardLoaded }]}
 				bind:this={boardPhoto}
 				src="{desk.base}{desk.board.webp}"
-				width={W}
-				height={H}
+				width={boardW}
+				height={boardH}
 				alt="軟木布告欄的正面特寫"
 				loading={initialView === 'board' ? 'eager' : 'lazy'}
 				onload={() => (boardLoaded = true)}
@@ -955,10 +1067,18 @@
 				}}
 			/>
 		{/if}
+	{:else if view === 'desk' && !moving && crowd}
+		<nav class="board-nav" aria-label="靠近看">
+			<button class="tag-button" type="button" onclick={stepBack}>
+				<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M18 8.2 C14 7.6 9 8.4 3 8" /><path d="M7.4 3.6 L2.6 8 L7.2 12.6" /></svg>
+				整張書桌
+			</button>
+			{#if trouble}<p class="tag-note" role="alert">{trouble}</p>{/if}
+		</nav>
 	{:else if view === 'desk' && !moving && (desk.tools || trouble)}
 		<OwnerSlip
 			photo={polled ?? desk.tools?.photo ?? null}
-			src="{desk.base}{desk.desk.webp}"
+			src="{data.base}{data.desk.webp}"
 			{arrived}
 			tape={desk.tape}
 			tool={plan ? (boxOpen ? 'decor' : 'tape') : (studio?.tool ?? null)}
@@ -1062,26 +1182,35 @@
 		transform-origin: 0 0;
 		overflow: clip;
 	}
-	/* The page as the server sent it does not know the size of the screen. On a phone, the first picture is already in the right place. The same sum as frameIn */
-	@media (max-width: 540px) and (orientation: portrait) {
+	/* The page as the server sent it does not know the size of the screen. On a phone, the first picture is already in the right place. The same condition as UPRIGHT */
+	@media (max-width: 720px) and (orientation: portrait) {
 		.first .stage {
-			--size: min(1, tan(atan2(100dvh, var(--high))));
-			transform: scale(var(--size)) translate(var(--x), var(--y)) !important;
 			mask-image: none;
 		}
 		.first .track {
 			width: 100% !important;
 			height: 100% !important;
 		}
+		/* The same sum as fit */
 		.first .desk-stage {
-			--high: var(--desk-high);
-			--x: var(--desk-x);
-			--y: var(--desk-y);
+			--size: min(tan(atan2(100vw, var(--desk-wide))), tan(atan2(100dvh, var(--desk-high))));
+			width: var(--desk-w) !important;
+			height: var(--desk-h) !important;
+			transform: translate(
+					clamp(100vw - var(--desk-w) * var(--size), 50vw - var(--desk-cx) * var(--size), 0px),
+					clamp(100dvh - var(--desk-h) * var(--size), 50dvh - var(--desk-cy) * var(--size), 0px)
+				)
+				scale(var(--size)) !important;
 		}
+		.first .desk-stage :global(.plane) {
+			transform: var(--desk-board) !important;
+		}
+		.first .desk-stage :is(.pulled, .lqip) {
+			visibility: hidden;
+		}
+		/* The same sum as frameIn */
 		.first .board-stage {
-			--high: var(--board-high);
-			--x: var(--board-x);
-			--y: var(--board-y);
+			transform: scale(min(1, tan(atan2(100dvh, var(--board-high))))) translate(var(--board-x), var(--board-y)) !important;
 		}
 	}
 	/* Only the blurred placeholder shows until the photo has loaded: notes and outlines appear together once it has developed */
@@ -1133,10 +1262,10 @@
 	}
 	.photo {
 		opacity: 0;
-		transition: opacity 600ms ease;
 	}
 	.photo.ready {
 		opacity: 1;
+		transition: opacity 600ms ease;
 	}
 
 	.unhung {

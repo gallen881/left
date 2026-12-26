@@ -47,8 +47,8 @@ function place(v: number, scale: number, lo: number, hi: number, full: number, c
 	return Math.min(v - hi * scale, Math.max(-lo * scale, t));
 }
 
-/** Smaller than this, the things on the desk are hard to make out and to hit with a finger */
-const SMALLEST = 0.6;
+/** Smaller than this, the things in the photo are hard to make out and to hit with a finger */
+export const SMALLEST = 0.6;
 
 /** track: the size of the area the photo slides in; the window itself when everything fits */
 export interface Framing extends Fit {
@@ -57,15 +57,18 @@ export interface Framing extends Fit {
 }
 
 /**
- * The same as fit, except on phones: there the whole desk would become tiny, so the photo fills the short way and slides along the long way.
- * It slides from one end of keep to the other and no further, so nobody gets lost on an empty wall.
+ * The same as fit, except on phones: for work that needs room there (reading the notes, arranging things) the photo fills the short way and slides along the long way.
  * beyond: a little more wall at the right-hand end, for what hangs there.
  */
-export function frameIn(vw: number, vh: number, w: number, h: number, frame: [number, number, number, number], keep: [number, number, number, number], beyond = 0): Framing {
-	const still = fit(vw, vh, w, h, frame, keep);
+export function frameIn(vw: number, vh: number, w: number, h: number, frame: [number, number, number, number], [kx0, ky0, kx1, ky1]: [number, number, number, number], beyond = 0): Framing {
+	const still = fit(vw, vh, w, h, frame, [kx0, ky0, kx1, ky1]);
 	if (still.scale >= SMALLEST) return { ...still, track: [vw, vh], sweeps: false };
-	const x0 = Math.max(0, keep[0]), y0 = Math.max(0, keep[1]), x1 = Math.min(w, keep[2] + beyond), y1 = Math.min(h, keep[3]);
-	const scale = Math.min(1, Math.max(vw / (x1 - x0), vh / (y1 - y0)));
+	const keep: [number, number, number, number] = [Math.max(0, kx0), Math.max(0, ky0), Math.min(w, kx1 + beyond), Math.min(h, ky1)];
+	return slide(vw, vh, w, h, keep, Math.min(1, Math.max(vw / (keep[2] - keep[0]), vh / (keep[3] - keep[1]))));
+}
+
+/** The photo at this size, sliding from one end of keep to the other and no further, so nobody gets lost on an empty wall. */
+export function slide(vw: number, vh: number, w: number, h: number, [x0, y0, x1, y1]: [number, number, number, number], scale: number): Framing {
 	const along = (v: number, lo: number, hi: number, full: number): [number, number] =>
 		(hi - lo) * scale > v + 1 ? [-lo * scale, (hi - lo) * scale] : [place(v, scale, lo, hi, full, (lo + hi) / 2), v];
 	const [x, across] = along(vw, x0, x1, w);

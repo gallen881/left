@@ -10,6 +10,8 @@ declare global {
 		interface PageState {
 			/** Whether the home page shows the whole desk or the board close-up (shallow routing) */
 			view?: 'desk' | 'board';
+			/** On a small screen: come close to this thing on the desk, and to what is around it */
+			close?: string;
 		}
 	}
 }

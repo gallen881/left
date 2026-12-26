@@ -8,7 +8,6 @@ export class Sweep {
 	el = $state<HTMLElement>();
 	x = $state(0);
 	y = $state(0);
-	#frame = 0;
 
 	look = () => {
 		this.x = this.el?.scrollLeft ?? 0;
@@ -19,32 +18,14 @@ export class Sweep {
 	seen = (f: Fit): Fit => ({ scale: f.scale, x: f.x - this.x, y: f.y - this.y });
 
 	to(x: number, y: number) {
-		this.stop();
 		this.el?.scrollTo(x, y);
 		this.look();
 	}
 
 	/** Slide so that this part of the screen comes into the middle */
 	glide(dx: number, dy: number, quick: boolean) {
-		this.stop();
 		this.el?.scrollBy({ left: dx, top: dy, behavior: quick ? 'instant' : 'smooth' });
 	}
-
-	/** A small look to the side and back: there is more desk over there. A touch ends it at once. */
-	peek(dx: number, dy: number) {
-		const { el, x, y } = this;
-		if (!el) return;
-		const t0 = performance.now();
-		const step = (now: number) => {
-			const t = Math.min(1, (now - t0) / 1500);
-			const out = Math.sin(Math.PI * (1 - (1 - t) ** 2.2)) ** 2;
-			el.scrollTo(x + dx * out, y + dy * out);
-			if (t < 1) this.#frame = requestAnimationFrame(step);
-		};
-		this.#frame = requestAnimationFrame(step);
-	}
-
-	stop = () => cancelAnimationFrame(this.#frame);
 
 	/** Something is being carried to the edge of the screen: the photo slides along for this many seconds. Returns whether it moved. */
 	edge(clientX: number, clientY: number, seconds: number): boolean {

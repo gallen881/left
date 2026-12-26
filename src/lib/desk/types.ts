@@ -142,19 +142,23 @@ export interface Tools {
 	shuffled: number;
 }
 
-export interface DeskObject {
+/** Where a thing is in one photo */
+export interface Place {
 	id: string;
 	/** Its id in the hit map */
 	index: number;
-	kind: string;
 	/** The depth-of-field blur of this object in the photo (pixels) */
 	blur: number;
-	/** The object's colour in the scene, which the preview borrows as its accent */
-	color: string | null;
 	bbox: [number, number, number, number];
 	mask: string;
 	maskBox: [number, number, number, number];
 	centroid: [number, number];
+}
+
+export interface DeskObject extends Place {
+	kind: string;
+	/** The object's colour in the scene, which the preview borrows as its accent */
+	color: string | null;
 	label: string;
 	content: Content;
 }
@@ -174,6 +178,18 @@ export interface Note {
 	isOwner: boolean;
 	date: string;
 	isDemo: boolean;
+}
+
+/** The same desk photographed from higher up, for phones held upright */
+export interface TallPhoto {
+	size: [number, number];
+	/** What has to stay in view: the desk down to its feet, and the board */
+	frame: [number, number, number, number];
+	view: ViewImage;
+	hit: { image: string; scale: number };
+	objects: Place[];
+	/** The owner's drawer pulled open; null for visitors */
+	tools: { avif: string; webp: string; box: [number, number, number, number]; hit: string; objects: Place[] } | null;
 }
 
 export interface Desk {
@@ -197,4 +213,6 @@ export interface Desk {
 	tape: string;
 	/** Only while the owner's drawer is open; null for visitors */
 	tools: Tools | null;
+	/** Missing until the first photo taken after 2026-12-26 */
+	tall: TallPhoto | null;
 }
