@@ -3,9 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { eq, like } from 'drizzle-orm';
-import sharp from 'sharp';
 import { SMALL, smallOf } from '#lib/photos.ts';
 import { DATA_DIR, db, schema } from './db';
+import { toWebp } from './images';
 
 const MEDIA = path.join(DATA_DIR, 'media');
 const NAME = /^photos\/[0-9a-f]{12}-(\d+)x(\d+)\.webp$/;
@@ -31,22 +31,16 @@ export async function receivePhoto(upload: string, at: number, total: number, pi
 	return (await develop(Buffer.concat(a.pieces))) ?? { message: '這張相片打不開，請換一張。' };
 }
 
-/** Saves it as WebP, one large and one small, turned upright and without extra data such as the place it was taken. */
+/** Saves it as WebP, one large and one small. */
 async function develop(original: Buffer): Promise<{ file: string } | null> {
-	try {
-		const image = sharp(original, { limitInputPixels: 100_000_000 });
-		if (!['jpeg', 'png', 'webp', 'gif', 'heif'].includes((await image.metadata()).format ?? '')) return null;
-		const fit = { fit: 'inside', withoutEnlargement: true } as const;
-		const large = await image.rotate().resize(2400, 2400, fit).webp({ quality: 84 }).toBuffer({ resolveWithObject: true });
-		const small = await sharp(large.data).resize(SMALL, SMALL, fit).webp({ quality: 80 }).toBuffer();
-		const file = `photos/${randomBytes(6).toString('hex')}-${large.info.width}x${large.info.height}.webp`;
-		mkdirSync(path.join(MEDIA, 'photos'), { recursive: true });
-		writeFileSync(path.join(MEDIA, smallOf(file)), small);
-		writeFileSync(path.join(MEDIA, file), large.data);
-		return { file };
-	} catch {
-		return null;
-	}
+	const large = await toWebp(original, { most: 100_000_000, edge: 2400, quality: 84 });
+	const small = large && (await toWebp(large.data, { most: 100_000_000, edge: SMALL, quality: 80 }));
+	if (!small) return null;
+	const file = `photos/${randomBytes(6).toString('hex')}-${large.info.width}x${large.info.height}.webp`;
+	mkdirSync(path.join(MEDIA, 'photos'), { recursive: true });
+	writeFileSync(path.join(MEDIA, smallOf(file)), small.data);
+	writeFileSync(path.join(MEDIA, file), large.data);
+	return { file };
 }
 
 /** The size in the file name; null if it was not saved here or the file no longer exists. */

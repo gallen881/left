@@ -1,16 +1,16 @@
 // Notes: visitors put them up, everyone moves them, and the owner reviews photos and tears notes up.
 // Who the visitors are is not recorded; rate limits are kept in memory only.
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { desc, eq, lt, max } from 'drizzle-orm';
-import sharp from 'sharp';
+import { count, desc, eq, lt, max } from 'drizzle-orm';
 import { LIMIT, openSpot, PAPERS, roughSize, STICKERS, type NoteKind } from '#lib/desk/notes.ts';
 import type { WaitingPhoto } from '#lib/desk/types.ts';
 import type { Admin } from './auth';
 import { DATA_DIR, db, schema } from './db';
+import { toWebp } from './images';
 import { plain } from './markdown';
-import { addressKey, RateLimit } from './rate-limit';
+import { addressKey, RateLimit, takeAll } from './rate-limit';
 
 const { notes, noteMoves } = schema;
 const BOARD: [number, number] = [98, 60];
@@ -20,6 +20,8 @@ const MINUTE = 60_000, DAY = 86_400_000;
 const WAITING = path.join(DATA_DIR, 'waiting');
 const POSTED = path.join(DATA_DIR, 'media', 'notes');
 const MAX_WAITING = 40;
+/** Photos from visitors being opened at this moment: they are about to be waiting too */
+let opening = 0;
 
 const posting = [new RateLimit(5, 10 * MINUTE), new RateLimit(20, DAY)];
 const everyone = new RateLimit(200, DAY);
@@ -56,17 +58,8 @@ function readStrokes(v: FormDataEntryValue | null): string[] | null {
 	}
 }
 
-/** Saves it again as WebP: shrunk, turned upright, and without extra data such as the place it was taken. */
-async function readPhoto(v: FormDataEntryValue | null) {
-	if (!(v instanceof File) || !v.size || v.size > 8_000_000) return null;
-	try {
-		const image = sharp(Buffer.from(await v.arrayBuffer()), { limitInputPixels: 40_000_000 });
-		if (!['jpeg', 'png', 'webp', 'gif', 'heif'].includes((await image.metadata()).format ?? '')) return null;
-		return await image.rotate().resize(1000, 1000, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer({ resolveWithObject: true });
-	} catch {
-		return null;
-	}
-}
+/** The browser shrinks photos to 1.4 million pixels before sending them; a small file with far more than that is only meant to fill the memory. */
+const readPhoto = async (v: File) => toWebp(Buffer.from(await v.arrayBuffer()), { most: 4_000_000, edge: 1000, quality: 82 });
 
 const topOfStack = () => (db.select({ n: max(notes.stack) }).from(notes).get()?.n ?? 0) + 1;
 
@@ -115,23 +108,29 @@ export async function postNote(form: FormData, address: string, owner: Admin | n
 		if (!Object.hasOwn(STICKERS, sticker)) return no('還沒有選貼紙。');
 		payload = { sticker };
 	} else if (kind !== 'image') return no('看不懂這張便條紙。');
-	if (kind === 'image' && !(form.get('photo') instanceof File)) return no('還沒有放相片。');
+	const film = kind === 'image' ? form.get('photo') : null;
+	if (kind === 'image' && !(film instanceof File && film.size)) return no('還沒有放相片。');
 	if (length(body) > (kind === 'text' ? LIMIT.text : LIMIT.caption)) return no('寫得太長了，紙上放不下。');
 	if (kind !== 'sticker' && !name) return no('還沒有簽名。');
 	if (length(name) > LIMIT.name) return no('名字太長了。');
 
+	const waiting = kind === 'image' && !owner;
+	if (waiting && (db.select({ n: count() }).from(notes).where(eq(notes.hidden, true)).get()?.n ?? 0) + opening >= MAX_WAITING) return no('等主人看的相片太多了，請過幾天再貼。', 429);
 	if (!owner) {
 		const from = addressKey(address);
-		const wait = Math.max(...posting.map((limit) => limit.take(from)));
+		// Only what is put up counts: pressing again while waiting must not make the wait longer
+		const wait = takeAll(posting.map((limit) => [limit, from]));
 		if (wait) return no(`貼得太快了，請過 ${inMinutes(wait)}再貼。`, 429);
 		if (everyone.take('all')) return no('今天的便條紙用完了，請明天再來。', 429);
 	}
 
-	const waiting = kind === 'image' && !owner;
-	if (kind === 'image') {
-		if (waiting && waitingPhotos().length >= MAX_WAITING) return no('等主人看的相片太多了，請過幾天再貼。', 429);
-		const photo = await readPhoto(form.get('photo'));
-		if (!photo) return no('這張圖片打不開，請換一張。');
+	if (film instanceof File) {
+		if (waiting) opening++;
+		const photo = await readPhoto(film).finally(() => waiting && opening--);
+		if (!photo) {
+			if (!owner) everyone.giveBack('all'); // Files that are no photos must not use up the day for everybody else
+			return no('這張圖片打不開，請換一張。');
+		}
 		const file = `${randomUUID()}.webp`;
 		const dir = waiting ? WAITING : POSTED;
 		mkdirSync(dir, { recursive: true });
@@ -228,8 +227,10 @@ export const WAITING_DIR = WAITING;
 export function putUpPhoto(id: number): boolean {
 	const n = db.select().from(notes).where(eq(notes.id, id)).get();
 	if (!n?.hidden) return false;
+	const from = path.join(WAITING, fileOf(n)), to = path.join(POSTED, fileOf(n));
 	mkdirSync(POSTED, { recursive: true });
-	renameSync(path.join(WAITING, fileOf(n)), path.join(POSTED, fileOf(n)));
+	if (existsSync(from)) renameSync(from, to);
+	if (!existsSync(to)) return false; // The file is gone, for example after going back to an older backup
 	db.update(notes).set({ hidden: false, ...spotFor(n.kind, n.body) }).where(eq(notes.id, id)).run();
 	return true;
 }

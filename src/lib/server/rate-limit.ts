@@ -5,6 +5,7 @@ export class RateLimit {
 	#hits = new Map<string, { count: number; resetAt: number }>();
 	#max: number;
 	#windowMs: number;
+	#pruneAt = 1000;
 
 	constructor(max: number, windowMs: number) {
 		this.#max = max;
@@ -15,7 +16,7 @@ export class RateLimit {
 	take(key: string, now = Date.now()): number {
 		const hit = this.#hits.get(key);
 		if (!hit || hit.resetAt <= now) {
-			if (this.#hits.size >= 1000) this.#prune(now);
+			if (this.#hits.size >= this.#pruneAt) this.#prune(now);
 			this.#hits.set(key, { count: 1, resetAt: now + this.#windowMs });
 			return 0;
 		}
@@ -24,13 +25,31 @@ export class RateLimit {
 		return 0;
 	}
 
+	/** Takes one back: what was counted did not happen after all. */
+	giveBack(key: string) {
+		const hit = this.#hits.get(key);
+		if (hit) hit.count--;
+	}
+
 	clear(key: string) {
 		this.#hits.delete(key);
 	}
 
 	#prune(now: number) {
 		for (const [key, hit] of this.#hits) if (hit.resetAt <= now) this.#hits.delete(key);
+		this.#pruneAt = Math.max(1000, this.#hits.size * 2); // Not again for every new source while there are many of them
 	}
+}
+
+/** Counts one with every limit, or with none of them when one refuses. Returns how many milliseconds to wait. */
+export function takeAll(limits: [RateLimit, string][], now = Date.now()): number {
+	for (const [i, [limit, key]] of limits.entries()) {
+		const wait = limit.take(key, now);
+		if (!wait) continue;
+		for (const [earlier, k] of limits.slice(0, i)) earlier.giveBack(k);
+		return wait;
+	}
+	return 0;
 }
 
 /**
