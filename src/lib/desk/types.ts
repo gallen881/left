@@ -1,6 +1,7 @@
 /** The shapes of the home page's data, shared by the server and the browser. */
 import type { Proof, Setting } from './darkroom';
 import type { Camera, Item } from './layout';
+import type { Time } from './light';
 import type { PieceKind } from './names';
 import type { NoteKind } from './notes';
 
@@ -203,6 +204,10 @@ export interface Desk {
 	noteTint: string;
 	/** The colour of the cork in the photo */
 	cork: string;
+	/** What time of day it is in the photo */
+	time: Time;
+	/** In how many milliseconds the light changes; null when it does not follow the clock */
+	left: number | null;
 	desk: ViewImage;
 	board: ViewImage;
 	hit: { image: string; scale: number };

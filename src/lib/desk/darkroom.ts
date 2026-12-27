@@ -9,7 +9,7 @@
  */
 import { expose, FILM, FILM_GAIN, FILM_SPAN, LIGHT_GAMMA, paperTint } from './film';
 import { LIGHTS } from './decor';
-import { across, gains, GROUPS, lightOf, lin, type Light } from './light';
+import { across, FIRST, gains, GROUPS, lin, type Light } from './light';
 import { kindsOf, type Looks } from './looks';
 
 export interface Proof {
@@ -316,7 +316,7 @@ export class Darkroom {
 	paper({ light, looks }: Setting): string {
 		const film = (v: RGB) => expose(this.#film.data, 4, v);
 		const under = (l: Light, string?: { color: string }) => ({ gains: gains(l, string), exposure: l.exposure });
-		return paperTint(film, this.#proof.paper, under(light, looks[LIGHTS]), under(lightOf({ time: 'morning', blind: 0, lamp: 0, lampColor: '#ffffff' })));
+		return paperTint(film, this.#proof.paper, under(light, looks[LIGHTS]), under(FIRST));
 	}
 
 	close() {

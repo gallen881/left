@@ -8,6 +8,7 @@ give the shallow depth of field of miniature photography, and writes:
   desk.png, board.png       beauty renders (Cycles) for the two views
   tools.png                 a crop of the desk view with the locked drawer pulled open (owner only)
   bare.png                  a crop of the desk top with nothing on it (behind things being moved)
+  <view>-<time>.png         instead of these, when the light follows the clock: every view in the light of every time of day
   proof-*.png, proof.json   what the owner's paint and light tools preview with: every light on its own,
                             which surface each pixel belongs to, and the grain of every material on offer
   ids-desk.png, ids-tools.png  flat object-index renders at 2x (Workbench, no AA), drawer locked / open
@@ -25,6 +26,8 @@ import sys
 
 import bmesh
 import bpy
+import numpy as np
+import OpenImageIO as oiio
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import device
 from bpy_extras.object_utils import world_to_camera_view
@@ -35,6 +38,8 @@ args = {"scene": "scene/default.json", "out": "data/renders/dev/raw", "res": "14
         "samples": "96", "denoise": "1", "views": "desk,board,tools,bare", "overscan": "1.2", "crop": "",
         # for the "proof" view: {"suns": {time: sun}, "lamp": lamp, "kinds": {surface: [material, ...]}}
         "proof": "",
+        # the light follows the clock: {time: light}. Every photo is then shot once, with each light apart, and printed in all of these
+        "day": "",
         # auto: a graphics card if one works, otherwise the CPU; or cpu, cuda, optix, hip, oneapi, metal
         "device": "auto"}
 for i in range(0, len(argv) - 1, 2):
@@ -53,6 +58,7 @@ OUT = os.path.abspath(args["out"])
 os.makedirs(OUT, exist_ok=True)
 SCENE = json.load(open(args["scene"], encoding="utf-8"))
 VIEWS = [v for v in args["views"].split(",") if v]
+DAY = json.loads(args["day"]) if args["day"] else None
 
 S = 1 / 12 / 100  # author in real-world centimetres, build at 1:12 in metres
 
@@ -1036,58 +1042,44 @@ def blur_px(cam, obj):
     return round(coc * 1000 / data.sensor_width * size_of(cam)[0], 2)
 
 
-# ---------------------------------------------------------------- beauty renders
-# everything the open drawer changes in the picture: the drawer itself plus its shadow on the wall below
-TOOLS_CROP = [int(v) for v in (0.19 * RES_X, 0.695 * RES_Y, 0.81 * RES_X, 1.0 * RES_Y)]
-# the desk top and the air above it, up to the bulletin board
-BARE_CROP = [int(v) for v in (0.245 * RES_X, 0.477 * RES_Y, 0.755 * RES_X, 0.718 * RES_Y)]
-# the wall above the bulletin board and the top of its frame
-UNHUNG_CROP = [int(v) for v in (0.2 * RES_X, 0, 0.8 * RES_X, 0.17 * RES_Y)]
-# from the front edge of the desk top down to where the drawer's shadow ends on the floor; to the left the shadow leaves the picture
-TALL_TOOLS_CROP = [0, *around(cams["tall"], [(60, 1, 75), (45, -50, 0)], (0, 12, 0, 0))[1:]]
-# all that has to stay in view: the desk down to its feet, the board, and the string lights whether they hang or not
-TALL_FRAME_BOX = around(cams["tall"], [(x, y, z) for x in (-60, 60) for y in (1, 61) for z in (0, 75)]
-                        + [(x, HOOK_Y, HOOK_Z + 2) for x in (-59, 59)], (34, 40, 34, 40))
-CROPS = {"tools": TOOLS_CROP, "bare": BARE_CROP, "unhung": UNHUNG_CROP, "tall-tools": TALL_TOOLS_CROP}
-for name in VIEWS:
-    if name == "proof":
-        continue
-    show(name)
-    cam = cams[{"bare": "desk", "unhung": "desk", "tall-tools": "tall"}.get(name, name)]
-    aim(cam)
-    full_x, full_y = size_of(cam)
-    crop = CROPS[name] if name in CROPS else [int(v) for v in args["crop"].split(",")] if args["crop"] else None
-    scene.render.use_border = scene.render.use_crop_to_border = crop is not None
-    if crop:
-        # Blender truncates border * resolution; a small nudge keeps rounding from losing a row
-        scene.render.border_min_x, scene.render.border_max_x = ((x + 0.1) / full_x for x in (crop[0], crop[2]))
-        scene.render.border_min_y, scene.render.border_max_y = ((full_y - y + 0.1) / full_y for y in (crop[3], crop[1]))
-    scene.render.filepath = os.path.join(OUT, f"{name}.png")
-    bpy.ops.render.render(write_still=True)
-    print(f"RENDERED {scene.render.filepath}", flush=True)
-
-scene.render.use_border = scene.render.use_crop_to_border = False
-aim(cams["desk"])
+# ---------------------------------------------------------------- every light on its own
+# With more lights in the room, each gets fewer of the samples: how many more the photo of a whole day needs
+DAY_SAMPLES = 1.5
 
 
-# ---------------------------------------------------------------- the proof: what the owner's tools preview with
-def crypto_id(name):
-    """The number Cryptomatte gives a material: MurmurHash3 of its name, read as a float."""
-    data, h, mask = name.encode(), 0, 0xFFFFFFFF
-    rotl = lambda x, r: ((x << r) | (x >> (32 - r))) & mask
-    whole = len(data) // 4 * 4
-    for i in range(0, whole, 4):
-        k = int.from_bytes(data[i:i + 4], "little")
-        h = (rotl(h ^ (rotl(k * 0xCC9E2D51 & mask, 15) * 0x1B873593 & mask), 13) * 5 + 0xE6546B64) & mask
-    if len(data) > whole:
-        h ^= rotl(int.from_bytes(data[whole:], "little") * 0xCC9E2D51 & mask, 15) * 0x1B873593 & mask
-    h ^= len(data)
-    h = (h ^ h >> 16) * 0x85EBCA6B & mask
-    h = (h ^ h >> 13) * 0xC2B2AE35 & mask
-    h ^= h >> 16
-    if (h >> 23) & 255 in (0, 255):
-        h ^= 1 << 23
-    return np.array([h], dtype=np.uint32).view(np.float32)[0]
+def group(name):
+    """A record of what one light does. Everything assigned to it is left out of the others."""
+    layer = scene.view_layers[0]
+    if name not in layer.lightgroups:
+        layer.lightgroups.add(name=name)
+    return name
+
+
+def set_apart(rig, ambient):
+    """Light the room with these lights instead of its own, and record each of them, the sky and the string lights separately.
+    Returns what puts the room's own lights back."""
+    own = [o for o in scene.objects if o.type == "LIGHT" and o not in rig.values()]
+    sky = world.node_tree.nodes["Background"].inputs
+    was = tuple(sky["Color"].default_value), sky["Strength"].default_value
+    for o in own:
+        o.hide_render = True
+    for name, o in rig.items():
+        o.lightgroup = group(name)
+    for oid in HUNG:
+        scene.objects[oid].lightgroup = group("lights")
+    group("lights")
+    world.lightgroup = group("ambient")
+    sky["Color"].default_value, sky["Strength"].default_value = (1, 1, 1, 1), ambient
+    scene.view_layers[0].cycles.denoising_store_passes = True
+    scene.cycles.use_denoising = scene.cycles.use_adaptive_sampling = False
+
+    def put_back():
+        for o in rig.values():
+            bpy.data.objects.remove(o)
+        for o in own:
+            o.hide_render = False
+        sky["Color"].default_value, sky["Strength"].default_value = was
+    return put_back
 
 
 def develop(name, outputs, denoise=()):
@@ -1129,6 +1121,111 @@ def develop(name, outputs, denoise=()):
     return [np.stack(order(found[f"p{k}"]), axis=-1) for k in range(len(outputs))]
 
 
+def finish(name, pixels, exposure):
+    """Linear light to a finished photo, through the same view transform as any other render."""
+    h, w = pixels.shape[:2]
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = pixels
+    photo = bpy.data.images.new("print", w, h, float_buffer=True, alpha=False)
+    photo.colorspace_settings.name = "Linear Rec.709"
+    photo.pixels.foreach_set(rgba[::-1].ravel())  # Blender keeps the bottom row first
+    was, scene.view_settings.exposure = scene.view_settings.exposure, exposure
+    photo.save_render(os.path.join(OUT, name), scene=scene)
+    scene.view_settings.exposure = was
+    bpy.data.images.remove(photo)
+
+
+def light_day(day):
+    """All the light of a whole day at once: the sun at every time, and the rest as strong as it ever gets. Returns how much of each belongs to each time."""
+    most = {key: max(light[key][power] for light in day.values()) for key, power in (("window", "power"), ("fill", "power"), ("ambient", "strength"))}
+    lamp = next((light["lamp"] for light in day.values() if light.get("lamp")), None)
+    rig = {f"sun-{time}": shine(f"day-{time}", light["sun"]) for time, light in day.items()}
+    rig["window"] = area("day-window", *WINDOW, "#ffffff", most["window"])
+    rig["fill"] = area("day-fill", *FILL, "#ffffff", most["fill"])
+    if lamp:
+        rig["lamp"] = hang_lamp("day-lamp", lamp)
+    shares = {}
+    for time, light in day.items():
+        part = lambda key, power: [c * light[key][power] / most[key] for c in lin(light[key]["color"])[:3]]
+        shares[time] = {f"sun-{time}": [1] * 3, "window": part("window", "power"), "fill": part("fill", "power"), "ambient": part("ambient", "strength")}
+        if light.get("lamp"):
+            shares[time]["lamp"] = [1] * 3
+        if HUNG:
+            shares[time]["lights"] = [1] * 3
+    return set_apart(rig, most["ambient"]), shares
+
+
+def print_day(name, day, shares):
+    """One photo in the light of every time of day: <name>-<time>.png"""
+    groups = sorted({g for share in shares.values() for g in share})
+    passes = [f"Combined_{g}" for g in groups]
+    beams = dict(zip(groups, develop(name, passes, denoise=passes if args["denoise"] == "1" else ())))
+    for time, share in shares.items():
+        finish(f"{name}-{time}.png", sum(np.maximum(beams[g][:, :, :3], 0) * np.array(gain, dtype=np.float32) for g, gain in share.items()), day[time]["exposure"])
+
+
+# ---------------------------------------------------------------- beauty renders
+# everything the open drawer changes in the picture: the drawer itself plus its shadow on the wall below
+TOOLS_CROP = [int(v) for v in (0.19 * RES_X, 0.695 * RES_Y, 0.81 * RES_X, 1.0 * RES_Y)]
+# the desk top and the air above it, up to the bulletin board
+BARE_CROP = [int(v) for v in (0.245 * RES_X, 0.477 * RES_Y, 0.755 * RES_X, 0.718 * RES_Y)]
+# the wall above the bulletin board and the top of its frame
+UNHUNG_CROP = [int(v) for v in (0.2 * RES_X, 0, 0.8 * RES_X, 0.17 * RES_Y)]
+# from the front edge of the desk top down to where the drawer's shadow ends on the floor; to the left the shadow leaves the picture
+TALL_TOOLS_CROP = [0, *around(cams["tall"], [(60, 1, 75), (45, -50, 0)], (0, 12, 0, 0))[1:]]
+# all that has to stay in view: the desk down to its feet, the board, and the string lights whether they hang or not
+TALL_FRAME_BOX = around(cams["tall"], [(x, y, z) for x in (-60, 60) for y in (1, 61) for z in (0, 75)]
+                        + [(x, HOOK_Y, HOOK_Z + 2) for x in (-59, 59)], (34, 40, 34, 40))
+CROPS = {"tools": TOOLS_CROP, "bare": BARE_CROP, "unhung": UNHUNG_CROP, "tall-tools": TALL_TOOLS_CROP}
+if DAY:
+    put_back, SHARES = light_day(DAY)
+    scene.cycles.samples = int(float(args["samples"]) * DAY_SAMPLES)
+for name in VIEWS:
+    if name == "proof":
+        continue
+    show(name)
+    cam = cams[{"bare": "desk", "unhung": "desk", "tall-tools": "tall"}.get(name, name)]
+    aim(cam)
+    full_x, full_y = size_of(cam)
+    crop = CROPS[name] if name in CROPS else [int(v) for v in args["crop"].split(",")] if args["crop"] else None
+    scene.render.use_border = scene.render.use_crop_to_border = crop is not None
+    if crop:
+        # Blender truncates border * resolution; a small nudge keeps rounding from losing a row
+        scene.render.border_min_x, scene.render.border_max_x = ((x + 0.1) / full_x for x in (crop[0], crop[2]))
+        scene.render.border_min_y, scene.render.border_max_y = ((full_y - y + 0.1) / full_y for y in (crop[3], crop[1]))
+    if DAY:
+        print_day(name, DAY, SHARES)
+        continue
+    scene.render.filepath = os.path.join(OUT, f"{name}.png")
+    bpy.ops.render.render(write_still=True)
+    print(f"RENDERED {scene.render.filepath}", flush=True)
+if DAY:
+    put_back()
+
+scene.render.use_border = scene.render.use_crop_to_border = False
+aim(cams["desk"])
+
+
+# ---------------------------------------------------------------- the proof: what the owner's tools preview with
+def crypto_id(name):
+    """The number Cryptomatte gives a material: MurmurHash3 of its name, read as a float."""
+    data, h, mask = name.encode(), 0, 0xFFFFFFFF
+    rotl = lambda x, r: ((x << r) | (x >> (32 - r))) & mask
+    whole = len(data) // 4 * 4
+    for i in range(0, whole, 4):
+        k = int.from_bytes(data[i:i + 4], "little")
+        h = (rotl(h ^ (rotl(k * 0xCC9E2D51 & mask, 15) * 0x1B873593 & mask), 13) * 5 + 0xE6546B64) & mask
+    if len(data) > whole:
+        h ^= rotl(int.from_bytes(data[whole:], "little") * 0xCC9E2D51 & mask, 15) * 0x1B873593 & mask
+    h ^= len(data)
+    h = (h ^ h >> 16) * 0x85EBCA6B & mask
+    h = (h ^ h >> 13) * 0xC2B2AE35 & mask
+    h ^= h >> 16
+    if (h >> 23) & 255 in (0, 255):
+        h ^= 1 << 23
+    return np.array([h], dtype=np.uint32).view(np.float32)[0]
+
+
 def save_png(name, pixels):
     pixels = np.ascontiguousarray(np.clip(np.round(pixels), 0, 255).astype(np.uint8))
     out = oiio.ImageOutput.create(os.path.join(OUT, name))
@@ -1162,31 +1259,17 @@ def shoot_proof(ask):
     scene.camera = cams["desk"]
     layer = scene.view_layers[0]
     layer.use_pass_diffuse_color = layer.use_pass_diffuse_direct = layer.use_pass_diffuse_indirect = True
-    layer.cycles.denoising_store_passes = True
-    scene.cycles.use_denoising = scene.cycles.use_adaptive_sampling = False
 
-    # ---- every light in its own group
-    beauty_lights = [o for o in scene.objects if o.type == "LIGHT"]
-    for o in beauty_lights:
-        o.hide_render = True
-    lights = {f"sun-{time}": shine(f"proof-{time}", {**sun, "color": "#ffffff", "strength": 1}) for time, sun in ask["suns"].items()}
-    lights["window"] = area("proof-window", *WINDOW, "#ffffff", 1)
-    lights["fill"] = area("proof-fill", *FILL, "#ffffff", 1)
-    lights["lamp"] = hang_lamp("proof-lamp", {**ask["lamp"], "color": "#ffffff", "power": 1})
-    for name, o in lights.items():
-        layer.lightgroups.add(name=name)
-        o.lightgroup = name
-    layer.lightgroups.add(name="lights")
+    # ---- every light in its own group, white and of strength 1
+    rig = {f"sun-{time}": shine(f"proof-{time}", {**sun, "color": "#ffffff", "strength": 1}) for time, sun in ask["suns"].items()}
+    rig["window"] = area("proof-window", *WINDOW, "#ffffff", 1)
+    rig["fill"] = area("proof-fill", *FILL, "#ffffff", 1)
+    rig["lamp"] = hang_lamp("proof-lamp", {**ask["lamp"], "color": "#ffffff", "power": 1})
+    put_back = set_apart(rig, 1)
     for oid in HUNG:
-        scene.objects[oid].lightgroup = "lights"
         for slot in scene.objects[oid].material_slots:
             if SURFACES.get(slot.material.name, ("", "", ""))[2] == "glow":
                 slot.material.node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (1, 1, 1, 1)
-    layer.lightgroups.add(name="ambient")
-    world.lightgroup = "ambient"
-    background = world.node_tree.nodes["Background"]
-    was = [(i, background.inputs[i].default_value) for i in ("Strength",)], tuple(background.inputs["Color"].default_value)
-    background.inputs["Color"].default_value, background.inputs["Strength"].default_value = (1, 1, 1, 1), 1
     order = [*(f"sun-{t}" for t in ask["suns"]), "window", "fill", "ambient", "lamp", "lights"]
     scene.render.resolution_percentage = 50
     scene.cycles.samples = max(12, int(args["samples"]) // 2)  # denoised, and at half size
@@ -1215,11 +1298,7 @@ def shoot_proof(ask):
     matte = np.clip(luma(dye * (first + bounced)[:, :, :3]) / np.maximum(whole, 1e-6), 0, 1)
     echo = np.clip(luma(bounced) / np.maximum(luma(first + bounced), 1e-6), 0, 1)
     save_png("proof-share.png", 255 * np.stack([matte, echo, np.zeros_like(matte)], axis=-1))
-    for o in lights.values():
-        bpy.data.objects.remove(o)
-    background.inputs["Color"].default_value = was[1]
-    for key, value in was[0]:
-        background.inputs[key].default_value = value
+    put_back()
 
     # ---- the surfaces, once for every material they can be made of
     scene.cycles.max_bounces = 0
@@ -1274,16 +1353,12 @@ def shoot_proof(ask):
     exposure, scene.view_settings.exposure = scene.view_settings.exposure, 0
     film.save_render(os.path.join(OUT, "proof-film.png"), scene=scene)
     scene.view_settings.exposure = exposure
-    for o in beauty_lights:
-        o.hide_render = False
 
     with open(os.path.join(OUT, "proof.json"), "w") as fh:
         json.dump({"groups": order, "tops": tops, "parts": parts}, fh)
 
 
 if "proof" in VIEWS:
-    import numpy as np
-    import OpenImageIO as oiio
     shoot_proof(json.loads(args["proof"]))
 
 # ---------------------------------------------------------------- object-index pass (desk views)

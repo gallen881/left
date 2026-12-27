@@ -1,13 +1,16 @@
 <script lang="ts">
 	// The light bulb: the window and the lamp outside the picture. Drag the sun across the sky, pull down the curtain, turn up the lamp, and the desk follows at once.
 	// Below every action is an invisible native slider, so mouse, touch and arrow keys all work.
-	import { LAMP_COLORS, lightOf, TIMES, type LightChoice, type Time } from './light';
+	// The clock below the window makes the light follow the real time: the sun walks by itself, and the lamp is on in the evening.
+	// The sun can still be dragged then, to look at the other times of day; where the real one is stays marked.
+	import { onMount } from 'svelte';
+	import { LAMP_COLORS, LAMPLIT, minutesIn, TIMES, timeIn, type LightChoice, type Time } from './light';
+	import { TIME_NAMES as NAMES } from './names';
 	import Sheet from './Sheet.svelte';
 	import type { Studio } from './studio.svelte';
 
 	let { studio }: { studio: Studio } = $props();
 
-	const NAMES: Record<Time, string> = { dawn: '清晨', morning: '上午', noon: '正午', dusk: '傍晚', night: '夜晚' };
 	const SKY: Record<Time, [string, string]> = { dawn: ['#aebfe2', '#f7d2bb'], morning: ['#a4c9e8', '#e9f1ee'], noon: ['#74aee0', '#cde5f5'], dusk: ['#6a76ae', '#f5a269'], night: ['#121a36', '#3a4c84'] };
 	/** The five places where the sun stops; the last is the risen moon */
 	const STOPS: [number, number][] = [[40, 134], [92, 84], [144, 60], [196, 122], [248, 68]];
@@ -19,11 +22,39 @@
 	const drop = $derived(20 + c.blind * 140); // The lower edge of the curtain
 	const night = $derived(c.time === 'night');
 
+	/** What the clock shows while it stands still: about the time where the sun is */
+	const HOURS: Record<Time, number> = { dawn: 6.25, morning: 9.5, noon: 12.5, dusk: 17.25, night: 21 };
+	let ticked = $state(new Date());
+	onMount(() => {
+		const timer = setInterval(() => (ticked = new Date()), 1000);
+		return () => clearInterval(timer);
+	});
+	/** Where the real sun is, when the light follows it */
+	const real = $derived(c.clock ? timeIn(c.clock, ticked).time : null);
+	const live = $derived(real === c.time);
+	const minutes = $derived(c.clock && live ? minutesIn(c.clock, ticked) : HOURS[c.time] * 60);
+	const lamplit = $derived(!c.clock || LAMPLIT.includes(c.time));
+
+	/** How bright the lamp was, for when the clock is started again */
+	let evening = 0;
+	function wind() {
+		if (c.clock) {
+			// It stays as it looks now
+			evening = c.lamp;
+			change({ clock: null, lamp: lamplit ? c.lamp : 0 });
+		} else {
+			const clock = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+			change({ clock, time: timeIn(clock).time, lamp: c.lamp || evening || 0.6 });
+		}
+	}
+	/** Changes the lamp. In the daytime it would be off, so look at the evening */
+	const tend = (part: Partial<LightChoice>) => change(lamplit ? part : { ...part, time: 'night' });
+
 	let sheet = $state<HTMLElement>();
 	$effect(() => sheet?.querySelector('input')?.focus({ preventScroll: true }));
 </script>
 
-<Sheet bind:element={sheet} side="right" accent={lightOf(c).sun.color} labelledby="light-title">
+<Sheet bind:element={sheet} side="right" accent={studio.light.sun.color} labelledby="light-title">
 	<h2 id="light-title" class="visually-hidden">光線</h2>
 
 	<div class="window">
@@ -43,8 +74,8 @@
 				<path class="hill" d="M10 170 L10 150 C50 134 88 150 126 146 C170 138 214 152 282 140 L282 170 Z" style:opacity={night ? 0.8 : 0.34} />
 				<path class="bar" d="M146 16 V164 M16 92 H276" />
 				<!-- The path across the sky, drawn in front of the window frame so that every stop is visible -->
-				<path class={['way', { night }]} d="M40 134 C52 106 72 88 92 84 C110 64 126 60 144 60 C166 60 184 92 196 122 C214 122 232 92 248 68" />
-				{#each STOPS as [x, y], i}{#if i !== n}<circle class={['stop', { night }]} cx={x} cy={y} r="3.4" />{/if}{/each}
+				<path class={['way', { night, runs: c.clock }]} d="M40 134 C52 106 72 88 92 84 C110 64 126 60 144 60 C166 60 184 92 196 122 C214 122 232 92 248 68" />
+				{#each STOPS as [x, y], i}{#if i !== n}<circle class={['stop', { night, real: TIMES[i] === real }]} cx={x} cy={y} r={TIMES[i] === real ? 5.5 : 3.4} />{/if}{/each}
 				<g class="orb" style:transform="translate({STOPS[n][0]}px, {STOPS[n][1]}px)">
 					<circle r="34" fill="url(#shine)" style:opacity={night ? 0.4 : 1} />
 					<circle class="sun" r="14" fill={{ dawn: '#ffcf9c', morning: '#ffe08a', noon: '#fff0b0', dusk: '#ff9a56', night: '#eef1fb' }[c.time]} />
@@ -67,9 +98,27 @@
 		<input class="sky-range" type="range" min="0" max="4" step="1" value={n} aria-label="時間" aria-valuetext={NAMES[c.time]} oninput={(e) => change({ time: TIMES[+e.currentTarget.value] })} />
 		<input class="cord-range" type="range" min="0" max="1" step="0.05" value={c.blind} aria-label="窗簾" aria-valuetext={c.blind ? `拉下 ${Math.round(c.blind * 100)}%` : '全部拉起來'} oninput={(e) => change({ blind: +e.currentTarget.value })} />
 	</div>
-	<p class="time" aria-hidden="true">{NAMES[c.time]}</p>
+	<div class="time">
+		<button class={['clock', 'named', { runs: c.clock }]} type="button" aria-pressed={!!c.clock} aria-label="跟著真實時間" data-name="跟著真實時間" onclick={wind}>
+			<svg viewBox="0 0 64 68" aria-hidden="true">
+				<path class="foot" d="M17 56 L11 65 M47 56 L53 65" />
+				<path class="arm" d="M32 12 V5 M27 5 H37" />
+				<path class="bell" d="M8 20 C6 11 16 4 25 9 Z M56 20 C58 11 48 4 39 9 Z" />
+				<circle class="body" cx="32" cy="36" r="25" />
+				<circle class="face" cx="32" cy="36" r="19.5" />
+				<path class="ticks" d="M32 19.5 V23 M32 49 V52.5 M15.5 36 H19 M45 36 H48.5" />
+				<g class="hands">
+					<path class="hour" d="M32 38 V26" style:rotate="{minutes / 2}deg" />
+					<path class="minute" d="M32 39 V21" style:rotate="{Math.floor(minutes) * 6}deg" />
+					{#if c.clock && live}<path class="second" d="M32 41 V20" style:rotate="{Math.round((minutes % 1) * 60) * 6}deg" />{/if}
+				</g>
+				<circle class="hub" cx="32" cy="36" r="1.8" />
+			</svg>
+		</button>
+		<span aria-hidden="true">{NAMES[c.time]}</span>
+	</div>
 
-	<div class="lamp" style:--bulb={c.lampColor} style:--level={c.lamp}>
+	<div class="lamp" style:--bulb={c.lampColor} style:--level={c.lamp} style:--glow={lamplit ? c.lamp : 0}>
 		<svg class="shade" viewBox="0 0 120 112" aria-hidden="true">
 			<defs><linearGradient id="beam" x1="0" y1="0" x2="0" y2="1"><stop class="near" offset="0" /><stop class="far" offset="1" /></linearGradient></defs>
 			<path class="cone" fill="url(#beam)" d="M22 58 L98 58 L120 112 L0 112 Z" />
@@ -82,14 +131,14 @@
 			<div class="slider">
 				<svg viewBox="0 0 200 28" preserveAspectRatio="none" aria-hidden="true"><path d="M4 20 L196 8 L196 20 Z" /><path class="fill" d="M4 20 L196 8 L196 20 Z" style:clip-path="inset(0 {100 - c.lamp * 100}% 0 0)" /></svg>
 				<span class="knob" aria-hidden="true"></span>
-				<input type="range" min="0" max="1" step="0.05" value={c.lamp} aria-label="檯燈" aria-valuetext={c.lamp ? `亮度 ${Math.round(c.lamp * 100)}%` : '關著'} oninput={(e) => change({ lamp: +e.currentTarget.value })} />
+				<input type="range" min="0" max="1" step="0.05" value={c.lamp} aria-label="檯燈" aria-valuetext={c.lamp ? `${c.clock ? '傍晚以後' : ''}亮度 ${Math.round(c.lamp * 100)}%` : '關著'} oninput={(e) => tend({ lamp: +e.currentTarget.value })} />
 			</div>
 			<fieldset>
 				<legend class="visually-hidden">檯燈的顏色</legend>
 				{#each LAMP_COLORS as color, i}
 					<label class="named" data-name={BULBS[i]}>
 						<!-- Changing the bulb while the lamp is off also turns it on -->
-						<input class="visually-hidden" type="radio" name="bulb" value={color} aria-label={BULBS[i]} checked={c.lampColor === color} onchange={() => change({ lampColor: color, lamp: c.lamp || 0.6 })} />
+						<input class="visually-hidden" type="radio" name="bulb" value={color} aria-label={BULBS[i]} checked={c.lampColor === color} onchange={() => tend({ lampColor: color, lamp: c.lamp || 0.6 })} />
 						<svg viewBox="0 0 32 44" aria-hidden="true">
 							<path fill={color} d="M16 3 C25 3 29 10 28 17 C27 23 22 25 21.4 31 L10.6 31 C10 25 5 23 4 17 C3 10 7 3 16 3 Z" />
 							<path class="cap" d="M10.8 31 H21.2 V38 C20 41.4 12 41.4 10.8 38 Z M11 34.4 H21" />
@@ -142,6 +191,16 @@
 	.stop.night {
 		fill: rgb(251 250 247 / 0.35);
 		stroke: rgb(251 250 247 / 0.6);
+	}
+	/* The sun is on its way: the path is walked, not chosen from */
+	.way.runs {
+		stroke-width: 2;
+		stroke-dasharray: none;
+	}
+	/* Where the real sun is, while another time is looked at */
+	.stop.real {
+		fill: #ffe08a;
+		stroke: rgb(52 48 44 / 0.7);
 	}
 	.hill {
 		fill: #2f3f3a;
@@ -259,9 +318,87 @@
 		}
 	}
 	.time {
-		margin: 0.2rem 0 1rem;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.9rem;
+		margin: 0.5rem 0 1rem;
 		font-size: var(--step--1);
-		text-align: center;
+	}
+	/* Chosen the same way as the bulbs: it lifts, with a pencil line below. While it stands still it is faded */
+	.clock {
+		width: 54px;
+		padding: 0 0 9px;
+		border: 0;
+		background: none;
+		cursor: pointer;
+		transition: translate 220ms var(--ease-out);
+	}
+	.clock svg {
+		width: 100%;
+		opacity: 0.5;
+		filter: drop-shadow(1px 2px 1.5px rgb(45 32 20 / 0.32));
+		transition: opacity 220ms ease;
+	}
+	.clock:hover {
+		translate: 0 -2px;
+	}
+	.clock:hover svg {
+		opacity: 0.8;
+	}
+	.clock.runs {
+		translate: 0 -3px;
+	}
+	.clock.runs svg {
+		opacity: 1;
+	}
+	.clock.runs::before {
+		content: '';
+		position: absolute;
+		inset: auto 0 -1px;
+		height: 6px;
+		background: var(--stroke) 50% / 100% 100% no-repeat;
+	}
+	.clock :is(.body, .bell, .face) {
+		stroke: rgb(45 32 20 / 0.4);
+		stroke-width: 1;
+	}
+	.body,
+	.bell {
+		fill: #c79a4b;
+	}
+	.face {
+		fill: #f3ecdc;
+	}
+	.clock path:not(.bell) {
+		fill: none;
+		stroke-linecap: round;
+	}
+	.foot,
+	.arm {
+		stroke: #7a5c3d;
+		stroke-width: 3.4;
+	}
+	.ticks {
+		stroke: rgb(45 32 20 / 0.5);
+		stroke-width: 1.6;
+	}
+	.hands path {
+		stroke: var(--graphite);
+		stroke-width: 2.4;
+		transform-origin: 32px 36px;
+		transition: rotate 420ms var(--ease-out);
+	}
+	.hands .hour {
+		stroke-width: 3.2;
+	}
+	.hands .second {
+		stroke: #9a3b2e;
+		stroke-width: 1.3;
+		transition: none;
+	}
+	.hub {
+		fill: var(--graphite);
 	}
 
 	.lamp {
@@ -275,7 +412,7 @@
 		width: 100%;
 	}
 	.cone {
-		opacity: var(--level);
+		opacity: var(--glow);
 	}
 	.near,
 	.far {
@@ -285,7 +422,7 @@
 		stop-opacity: 0;
 	}
 	.bulb {
-		fill: color-mix(in srgb, var(--bulb) calc(30% + var(--level) * 70%), #cfc7b8);
+		fill: color-mix(in srgb, var(--bulb) calc(30% + var(--glow) * 70%), #cfc7b8);
 	}
 	.dome {
 		fill: #4b5a55;

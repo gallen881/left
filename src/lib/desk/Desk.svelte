@@ -11,6 +11,7 @@
 	import NoteCloseup from './NoteCloseup.svelte';
 	import NotePad from './NotePad.svelte';
 	import NoteWriter from './NoteWriter.svelte';
+	import { TIME_NAMES } from './names';
 	import { blankNote } from './notes';
 	import OwnerSlip from './OwnerSlip.svelte';
 	import Preview from './Preview.svelte';
@@ -55,6 +56,7 @@
 	let boardLoaded = $state(true);
 	let deskPhoto = $state<HTMLImageElement>();
 	let boardPhoto = $state<HTMLImageElement>();
+	let pulledPhoto = $state<HTMLImageElement>();
 	let intro = $state(false);
 	let pushedBoard = false;
 
@@ -199,11 +201,55 @@
 	let photoBefore: string | null = null;
 	$effect(() => {
 		if (!look) return;
-		if (photoBefore && photoBefore !== photoShown) {
+		if (photoBefore && photoBefore !== photoShown && !untrack(() => ending)) {
 			deskLoaded = false; // Until it has loaded
 		}
 		photoBefore = photoShown;
 	});
+	// ------------------------------------------------------------ the light follows the clock
+	/** The photos of the time of day that is ending: they lie on top of the new ones and fade away. Only while the light changes */
+	let ending = $state.raw<{ desk?: string; board?: string; pulled?: string; edges: Record<'desk' | 'board', Desk['desk']['edges']>; fades: boolean } | null>(null);
+	/** How long the light takes to change */
+	const TURN = 5000;
+	/** When the next time of day begins */
+	const due = $derived.by(() => (data.left === null ? null : Date.now() + data.left));
+	let notBefore = 0; // After a failure, wait a little
+	$effect(() => {
+		if (due === null || busy || moving || ending) return; // With a tool in hand the photo stays as it is
+		let timer: ReturnType<typeof setTimeout>;
+		const look = () => {
+			clearTimeout(timer);
+			const wait = Math.max(due, notBefore) - Date.now();
+			if (wait > 0) timer = setTimeout(look, wait + 200);
+			else if (document.visibilityState === 'visible')
+				turn().catch(() => {
+					notBefore = Date.now() + 60_000;
+					look();
+				});
+		};
+		look();
+		document.addEventListener('visibilitychange', look); // A computer that was asleep did not count the time
+		return () => {
+			clearTimeout(timer);
+			document.removeEventListener('visibilitychange', look);
+		};
+	});
+
+	async function turn() {
+		// Without a connection, asking for new data would replace the desk with an error page
+		if (!(await fetch('/', { method: 'HEAD' })).ok) throw new Error('The site does not answer');
+		ending = { desk: deskPhoto?.currentSrc, board: boardPhoto?.complete ? boardPhoto.currentSrc : undefined, pulled: pulledPhoto?.currentSrc, edges: { desk: desk.desk.edges, board: desk.board.edges }, fades: false };
+		try {
+			await refreshAll();
+			await tick();
+			await (view === 'board' ? boardPhoto : deskPhoto)?.decode().catch(() => {});
+			ending = { ...ending, fades: true };
+			await new Promise((done) => setTimeout(done, reduceMotion() ? 0 : TURN));
+		} finally {
+			ending = null;
+		}
+	}
+
 	// With the drawer open, a tool may be picked up at any moment, and that needs the other photo
 	$effect(() => {
 		if (stands && data.tools && deskPhoto?.currentSrc.endsWith('.avif')) for (const file of [data.desk.avif, data.tools.avif]) new Image().src = data.base + file;
@@ -410,7 +456,7 @@
 			const ready = await unpack().catch(() => null);
 			if (!ready) return void (trouble = '連不上伺服器，請再試一次。');
 			if (busy || !desk.tools?.studio) return; // Meanwhile another tool was picked up, or the drawer was locked
-			studio = new ready.Studio(tool, desk.tools.studio.now);
+			studio = new ready.Studio(tool, desk.tools.studio.now, desk.left === null ? null : desk.time);
 			// Picking up the brush opens the samples for the desk first: seeing them shows what can be changed
 			if (tool === 'paint') pick('desk.top', 0);
 		}
@@ -805,6 +851,7 @@
 	style:--desk-cx="{(first.keep[0] + first.keep[2]) / 2}px"
 	style:--desk-cy="{(first.keep[1] + first.keep[3]) / 2}px"
 	style:--desk-board={planeToQuad(desk.boardSize[0] * UNIT, desk.boardSize[1] * UNIT, first.boardQuad)}
+	style:--turn="{TURN}ms"
 	style:--board-x="{-Math.max(0, keepBoard[0])}px"
 	style:--board-y="{-Math.max(0, keepBoard[1])}px"
 	style:--board-high="{Math.min(boardH, keepBoard[3]) - Math.max(0, keepBoard[1])}px"
@@ -823,6 +870,14 @@
 			style:background-image="linear-gradient(90deg, {e.left}, {e.right}), linear-gradient(180deg, {e.top}, {e.bottom})"
 			style:background-blend-mode="soft-light"
 		></div>
+		{#if ending}
+			{const e = $derived(ending.edges[v])}
+			<div
+				class={['backdrop', 'ending', { fades: ending.fades, hidden: (view === 'board') !== (v === 'board') }]}
+				style:background-image="linear-gradient(90deg, {e.left}, {e.right}), linear-gradient(180deg, {e.top}, {e.bottom})"
+				style:background-blend-mode="soft-light"
+			></div>
+		{/if}
 	{/each}
 
 	<div
@@ -863,11 +918,12 @@
 				src="{data.base}{data.desk.webp}"
 				width={W}
 				height={H}
-				alt="早晨窗光下的一張木頭書桌，上方牆上掛著軟木布告欄"
+				alt="{TIME_NAMES[desk.time]}窗光下的一張木頭書桌，上方牆上掛著軟木布告欄"
 				fetchpriority="high"
 				{@attach loaded(deskShown)}
 			/>
 		</picture>
+		{#if ending?.desk}<img class={['photo', 'ending', { fades: ending.fades }]} src={ending.desk} alt="" />{/if}
 
 		{#if desk.tools}
 			{const t = $derived(desk.tools)}
@@ -875,6 +931,7 @@
 				<source srcset="{desk.base}{t.avif}" type="image/avif" />
 				<img
 					class={['pulled', { sliding }]}
+					bind:this={pulledPhoto}
 					src="{desk.base}{t.webp}"
 					style:left="{t.box[0]}px"
 					style:top="{t.box[1]}px"
@@ -883,6 +940,7 @@
 					alt="左邊的抽屜拉開了，裡面有紙筆、一捲紙膠帶、一罐油漆和刷子、一顆燈泡、一盒擺飾、信封、隨身碟、一顆印章和打開的鎖"
 				/>
 			</picture>
+			{#if ending?.pulled}<img class={['pulled', 'ending', { fades: ending.fades }]} src={ending.pulled} style:left="{t.box[0]}px" style:top="{t.box[1]}px" width={t.box[2] - t.box[0]} height={t.box[3] - t.box[1]} alt="" />{/if}
 		{/if}
 
 		{#if kit && studio && desk.tools}
@@ -945,6 +1003,7 @@
 			mode="mini"
 			light={studio?.relit ? null : desk.light}
 			tint={paper ?? desk.noteTint}
+			turning={!!ending}
 			cork={desk.cork}
 			tape={desk.tape}
 			blur={(boardObject?.blur ?? 0) / 2.4 / (desk.desk.boardQuad[1][0] - desk.desk.boardQuad[0][0]) * desk.boardSize[0] * UNIT}
@@ -1039,12 +1098,14 @@
 				{@attach loaded(() => (boardLoaded = true))}
 			/>
 		</picture>
+		{#if ending?.board}<img class={['photo', 'ending', { fades: ending.fades }]} src={ending.board} alt="" />{/if}
 		<BoardNotes
 			{notes}
 			boardSize={desk.boardSize}
 			unit={UNIT}
 			light={desk.light}
 			tint={desk.noteTint}
+			turning={!!ending}
 			cork={desk.cork}
 			tape={desk.tape}
 			{toBoard}
@@ -1294,6 +1355,16 @@
 	.photo.ready {
 		opacity: 1;
 		transition: opacity 600ms ease;
+	}
+
+	/* The light of the time of day that is over, fading into the new one */
+	.ending {
+		opacity: 1;
+		pointer-events: none;
+	}
+	.ending.fades {
+		opacity: 0;
+		transition: opacity var(--turn) ease-in-out;
 	}
 
 	.unhung {

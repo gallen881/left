@@ -9,10 +9,11 @@ import { notesOnBoard, shuffledNotes, waitingPhotos } from './notes';
 import { photographedScene, photoStatus } from './photo';
 import { catalog, readScene, sameRef, toItem, trinkets, type ContentType, type Ref, type Scene } from './scene';
 import { smallOf } from '#lib/photos.ts';
-import type { Content, Desk, DeskObject, Note, Photo, TallPhoto, ToolName, Tools } from '#lib/desk/types.ts';
+import type { Content, Desk, DeskObject, Note, Photo, TallPhoto, ToolName, Tools, ViewImage } from '#lib/desk/types.ts';
 import type { Proof, Setting } from '#lib/desk/darkroom.ts';
 import { DECOR } from '#lib/desk/decor.ts';
 import type { Camera } from '#lib/desk/layout.ts';
+import { lightAt, timeIn, type Time } from '#lib/desk/light.ts';
 import { PIECE_NAMES } from '#lib/desk/names.ts';
 import { readLooks } from '#lib/desk/looks.ts';
 
@@ -39,6 +40,30 @@ interface Manifest {
 	camera?: Camera;
 	/** The photo for phones held upright (missing from photos taken before 2026-12-26) */
 	tall?: TallPhoto;
+	/** What time of day it is in the photo; if the light follows the clock, that of everything above */
+	time?: Time;
+	/** Only if the light follows the clock: its time zone, and what looks different at each time of day */
+	clock?: string;
+	day?: Record<Time, Print>;
+}
+
+interface Files {
+	avif: string;
+	webp: string;
+}
+
+/** The same photos in the light of one time of day */
+interface Print {
+	desk: ViewImage;
+	board: ViewImage;
+	tall: ViewImage;
+	tools: Files;
+	bare: Files;
+	unhung?: Files;
+	tallTools: Files;
+	light: string;
+	noteTint: string;
+	backdrop: string;
 }
 
 interface ManifestObject {
@@ -55,6 +80,21 @@ interface ManifestObject {
 }
 
 let cached: { mtime: number; manifest: Manifest } | null = null;
+
+/** The photos in the light of this time of day */
+function inLight(m: Manifest, time: Time): Manifest {
+	const print = m.day?.[time];
+	if (!print) return m;
+	const { desk, board, tall, tools, bare, unhung, tallTools, ...rest } = print;
+	return {
+		...m,
+		...rest,
+		time,
+		views: { desk, board },
+		tools: m.tools && { ...m.tools, ...tools, bare: { ...m.tools.bare, ...bare }, ...(m.tools.unhung && unhung ? { unhung: { ...m.tools.unhung, ...unhung } } : {}) },
+		tall: m.tall && { ...m.tall, view: tall, tools: m.tall.tools && { ...m.tall.tools, ...tallTools } }
+	};
+}
 
 /** The version that is live now. Publishing a new one replaces current.json as a whole, so its modification time tells whether to read it again. */
 export function currentRender(): Manifest | null {
@@ -76,9 +116,17 @@ export function currentRender(): Manifest | null {
 	return cached?.manifest ?? null;
 }
 
+/** The version that is live now, in the light of this moment. left: in how many milliseconds that changes, if it does */
+function renderNow(): { m: Manifest; left: number | null } | null {
+	const m = currentRender();
+	if (!m?.clock) return m && { m, left: null };
+	const { time, left } = timeIn(m.clock);
+	return { m: inLight(m, time), left };
+}
+
 /** The blurred desk behind the reading pages; null when nothing was rendered yet, and the page then uses only the wall colour. */
 export function deskBackdrop(): string | null {
-	const m = currentRender();
+	const m = renderNow()?.m;
 	return m?.backdrop ? `/renders/${m.version}/${m.backdrop}` : null;
 }
 
@@ -198,13 +246,14 @@ function loadTools(m: Manifest, objects: (list: ManifestObject[]) => DeskObject[
 	const scene = readScene();
 	const photographed = photographedScene();
 	const setting = (s: Scene): Setting => ({ looks: readLooks(s), light: s.light });
+	const was = photographed && setting(photographed);
 	return {
 		...m.tools,
 		objects: objects(m.tools.objects),
 		decor: objects(m.objects.filter((o) => o.id in DECOR)).map((o) => ({ ...o, label: DECOR[o.id].name })),
 		photo: photoStatus(),
 		camera: m.camera,
-		studio: m.proof && photographed ? { proof: m.proof, was: setting(photographed), now: setting(scene) } : null,
+		studio: m.proof && was ? { proof: m.proof, was: { ...was, light: lightAt(was.light, m.time ?? was.light.preset) }, now: setting(scene) } : null,
 		photographed: (photographed ?? scene).objects.map(toItem),
 		items: scene.objects.map(toItem),
 		things: [
@@ -217,8 +266,9 @@ function loadTools(m: Manifest, objects: (list: ManifestObject[]) => DeskObject[
 }
 
 export function loadDesk(isOwner = false): Desk | null {
-	const m = currentRender();
-	if (!m) return null;
+	const now = renderNow();
+	if (!now) return null;
+	const { m, left } = now;
 	const present = (list: ManifestObject[]) =>
 		list.flatMap((o): DeskObject[] => {
 			const content = resolve(o, m);
@@ -237,6 +287,8 @@ export function loadDesk(isOwner = false): Desk | null {
 		light: m.light ? `/renders/${m.version}/${m.light}` : null,
 		noteTint: m.noteTint ?? '#ffffff',
 		cork: m.cork ?? '#c39a6b',
+		time: m.time ?? 'morning',
+		left,
 		desk: m.views.desk,
 		board: m.views.board,
 		hit: m.hit,

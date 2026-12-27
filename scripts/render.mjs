@@ -6,6 +6,9 @@
 // Pictures whose part of the scene has not changed are reused from the live version;
 // --all renders everything anyway.
 //
+// When the light follows the clock, Blender shoots every photo once with each light apart, and prints it in the light
+// of five times of day. The file names then end in the time (desk-dusk.avif), and the site picks the ones for now.
+//
 // Blender writes raw PNGs and a raw manifest; this script turns them into
 // AVIF/WebP images, a tiny blurred placeholder, one alpha mask per clickable
 // object (blurred to match the photo's depth of field), a small hit map for
@@ -23,7 +26,7 @@ import sharp from 'sharp';
 import { boardLightMap } from './lightmap.mjs';
 import { expose, LIGHT_GAMMA, paperTint } from '../src/lib/desk/film.ts';
 import { LIGHTS } from '../src/lib/desk/decor.ts';
-import { across, gains, GROUPS, LAMP, lightOf, lin, suns } from '../src/lib/desk/light.ts';
+import { across, dayOf, FIRST, gains, GROUPS, LAMP, lin, suns, TIMES } from '../src/lib/desk/light.ts';
 import { kindsOf, PLACES, readLooks } from '../src/lib/desk/looks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -97,6 +100,13 @@ await fs.writeFile(sceneCopy, JSON.stringify(scene, null, '\t'));
 
 // Which parts of the scene each photo can see; if they are identical to the live version, the photo is reused
 const { light, room, board, desk, toolDrawer, ...things } = scene;
+/** The light at each time of day, if it follows the clock */
+const day = dayOf(light);
+const lit = day ?? light;
+/** The names of the prints of one photo: a single one, or one for each time */
+const PRINTS = day ? TIMES.map((time) => `-${time}`) : [''];
+/** The file of one print: ('desk.avif', '-dusk') is desk-dusk.avif */
+const named = (file, print) => file.replace(/(\.\w+)?$/, `${print}$1`);
 // The film behind the paint and light previews: each lamp is shot on its own, so changing the light does not need a new one
 const ask = {
 	suns: suns(),
@@ -107,11 +117,11 @@ const ask = {
 const string = readLooks(scene)[LIGHTS];
 const hung = string ? [string] : [];
 const seen = {
-	desk: [light, room, board, desk, toolDrawer, things.drawer, things.objects],
-	tools: [light, room, desk, toolDrawer, things.drawer, things.objects],
-	board: [light, room, board, ...hung],
-	bare: [light, room, desk, ...hung],
-	...(string ? { unhung: [light, room, board] } : {}),
+	desk: [lit, room, board, desk, toolDrawer, things.drawer, things.objects],
+	tools: [lit, room, desk, toolDrawer, things.drawer, things.objects],
+	board: [lit, room, board, ...hung],
+	bare: [lit, room, desk, ...hung],
+	...(string ? { unhung: [lit, room, board] } : {}),
 	proof: [room, board, desk, toolDrawer, things.drawer, things.objects, ask]
 };
 seen.tall = seen.desk;
@@ -120,13 +130,15 @@ const keys = Object.fromEntries(Object.entries(seen).map(([name, parts]) => [nam
 const live = argv.includes('--all') ? null : await liveVersion();
 const kept = Object.keys(keys).filter((name) => live?.manifest.keys?.[name] === keys[name]);
 const shoot = Object.keys(keys).filter((name) => !kept.includes(name));
-for (const name of kept) for (const file of FILES[name]) await fs.copyFile(path.join(live.dir, file), path.join(outDir, file));
+for (const name of kept)
+	for (const file of FILES[name].flatMap((f) => (name === 'proof' ? f : PRINTS.map((print) => named(f, print))))) await fs.copyFile(path.join(live.dir, file), path.join(outDir, file));
 const photograph = (on) => {
 	trouble = null;
 	return run(blender, [
 		'-b', '-P', path.join(ROOT, 'render/render_scene.py'), '--', // Blender resolves paths against $PWD, so give the full path
 		'--scene', sceneCopy, '--out', rawDir, '--res', res, '--samples', samples, '--denoise', denoise,
-		'--views', shoot.join(','), '--proof', JSON.stringify(ask), '--device', on
+		'--views', shoot.join(','), '--proof', JSON.stringify(ask), '--device', on,
+		...(day ? ['--day', JSON.stringify(day)] : [])
 	]);
 };
 try {
@@ -200,42 +212,42 @@ async function edgeColours(file) {
 }
 
 // ---------------------------------------------------------------- photographs
-const views = {};
-for (const [name, view] of Object.entries({ ...raw.views, tall: raw.tall })) {
-	if (kept.includes(name)) {
-		views[name] = { ...(name === 'tall' ? live.manifest.tall.view : live.manifest.views[name]), boardQuad: view.boardQuad };
-		continue;
+/** What one print of the photos looks like. The live version has it too, for those that are reused */
+const was = (print) => (day ? live?.manifest.day?.[print.slice(1)] : live && { ...live.manifest.views, tall: live.manifest.tall?.view });
+const prints = {};
+await Promise.all(PRINTS.map(async (print) => {
+	const views = (prints[print] = {});
+	for (const [name, view] of Object.entries({ ...raw.views, tall: raw.tall })) {
+		if (kept.includes(name)) {
+			views[name] = { ...was(print)[name], boardQuad: view.boardQuad };
+			continue;
+		}
+		const src = path.join(rawDir, named(view.image, print));
+		const [avif, webp] = [`${name}${print}.avif`, `${name}${print}.webp`];
+		await sharp(src).avif({ quality: 58, effort: 6 }).toFile(path.join(outDir, avif));
+		await sharp(src).webp({ quality: 84, effort: 6 }).toFile(path.join(outDir, webp));
+		const lqip = await sharp(src).resize(40).webp({ quality: 60 }).toBuffer();
+		views[name] = { avif, webp, lqip: `data:image/webp;base64,${lqip.toString('base64')}`, edges: await edgeColours(src), boardQuad: view.boardQuad };
 	}
-	const src = path.join(rawDir, view.image);
-	await sharp(src).avif({ quality: 58, effort: 6 }).toFile(path.join(outDir, `${name}.avif`));
-	await sharp(src).webp({ quality: 84, effort: 6 }).toFile(path.join(outDir, `${name}.webp`));
-	const lqip = await sharp(src).resize(40).webp({ quality: 60 }).toBuffer();
-	views[name] = {
-		avif: `${name}.avif`,
-		webp: `${name}.webp`,
-		lqip: `data:image/webp;base64,${lqip.toString('base64')}`,
-		edges: await edgeColours(src),
-		boardQuad: view.boardQuad
-	};
-}
+}));
 
 /** A small patch laid over the desk photo, with feathered edges, except on a side that touches the edge of the picture. */
 async function patch(name, feather, { image: shot, box: [x0, y0, x1, y1] } = raw[name], [W, H] = raw.size) {
 	const w = x1 - x0, h = y1 - y0;
-	const rgb = await sharp(path.join(rawDir, shot)).removeAlpha().raw().toBuffer();
-	const rgba = Buffer.alloc(w * h * 4);
 	const ramp = (d, size) => Math.min(1, d / size);
 	const over = y0 <= 0; // Touches the top edge of the photo
+	const alpha = Buffer.alloc(w * h);
 	for (let y = 0; y < h; y++)
 		for (let x = 0; x < w; x++) {
 			const t = Math.min(x0 <= 0 ? 1 : ramp(x, feather.side), x1 >= W ? 1 : ramp(w - 1 - x, feather.side), over ? 1 : ramp(y, feather.top), y1 >= H ? 1 : ramp(h - 1 - y, feather.bottom));
-			const p = y * w + x;
-			rgb.copy(rgba, p * 4, p * 3, p * 3 + 3);
-			rgba[p * 4 + 3] = Math.round(255 * t * t * (3 - 2 * t));
+			alpha[y * w + x] = Math.round(255 * t * t * (3 - 2 * t));
 		}
-	const image = sharp(rgba, { raw: { width: w, height: h, channels: 4 } });
-	await image.clone().avif({ quality: 58, effort: 6 }).toFile(path.join(outDir, `${name}.avif`));
-	await image.clone().webp({ quality: 84, effort: 6 }).toFile(path.join(outDir, `${name}.webp`));
+	await Promise.all(PRINTS.map(async (print) => {
+		const rgb = await sharp(path.join(rawDir, named(shot, print))).removeAlpha().raw().toBuffer();
+		const image = sharp(rgb, { raw: { width: w, height: h, channels: 3 } }).joinChannel(alpha, { raw: { width: w, height: h, channels: 1 } });
+		await image.clone().avif({ quality: 58, effort: 6 }).toFile(path.join(outDir, `${name}${print}.avif`));
+		await image.clone().webp({ quality: 84, effort: 6 }).toFile(path.join(outDir, `${name}${print}.webp`));
+	}));
 }
 // The owner's drawer pulled open; its top edge is close to the things on the desk, so the feathering is narrower
 if (!kept.includes('tools')) await patch('tools', { side: 22, top: 10, bottom: 22 });
@@ -335,16 +347,18 @@ const places = (list) => list.map(({ kind: _, ref: __, color: ___, ...place }) =
 // The background of the reading pages: the composed frame of the desk, shrunk and then blurred into an image of a few KB. It is blurry anyway once the browser enlarges it, so no filter is needed.
 if (!kept.includes('desk')) {
 	const [fx0, fy0, fx1, fy1] = (raw.frame ?? [0, 0, W, H]).map(Math.round);
-	await sharp(path.join(rawDir, raw.views.desk.image))
-		.extract({ left: fx0, top: fy0, width: fx1 - fx0, height: fy1 - fy0 })
-		.resize(480)
-		.blur(5)
-		.webp({ quality: 72 })
-		.toFile(path.join(outDir, 'desk-soft.webp'));
+	for (const print of PRINTS)
+		await sharp(path.join(rawDir, named(raw.views.desk.image, print)))
+			.extract({ left: fx0, top: fy0, width: fx1 - fx0, height: fy1 - fy0 })
+			.resize(480)
+			.blur(5)
+			.webp({ quality: 72 })
+			.toFile(path.join(outDir, `desk-soft${print}.webp`));
 }
 
 // ---------------------------------------------------------------- light on the cork, for the notes
-if (!kept.includes('board')) await boardLightMap(path.join(rawDir, raw.views.board.image), raw.views.board.boardQuad, raw.boardSize, path.join(outDir, 'light-board.png'));
+if (!kept.includes('board'))
+	for (const print of PRINTS) await boardLightMap(path.join(rawDir, named(raw.views.board.image, print)), raw.views.board.boardQuad, raw.boardSize, path.join(outDir, `light-board${print}.png`));
 
 // ---------------------------------------------------------------- the proof, for the owner's brush and bulb
 let proof = live?.manifest.proof;
@@ -387,34 +401,51 @@ async function paperInEachLight(file, tops, parts) {
 }
 const film = await sharp(path.join(outDir, proof.film)).removeAlpha().raw().toBuffer();
 const under = (l, string) => ({ gains: gains(l, string), exposure: l.exposure });
-const noteTint = paperTint((v) => expose(film, 3, v), proof.paper, under(light, string), under(lightOf({ time: 'morning', blind: 0, lamp: 0, lampColor: '#ffffff' })));
+const noteTint = (light) => paperTint((v) => expose(film, 3, v), proof.paper, under(light, string), under(FIRST));
 
 // ---------------------------------------------------------------- manifest + atomic switch
+const pair = (name, print) => ({ avif: `${name}${print}.avif`, webp: `${name}${print}.webp` });
+// Where nothing is said about the time, it is morning
+const main = day ? '-morning' : '';
 const manifest = {
 	version,
 	createdAt: new Date().toISOString(),
 	size: [W, H],
 	frame: raw.frame ?? [0, 0, W, H],
-	light: 'light-board.png',
-	noteTint,
+	light: `light-board${main}.png`,
+	noteTint: noteTint(day?.morning ?? light),
 	cork: board.surface.color,
 	proof,
-	backdrop: 'desk-soft.webp',
-	views: { desk: views.desk, board: views.board },
+	backdrop: `desk-soft${main}.webp`,
+	views: { desk: prints[main].desk, board: prints[main].board },
 	hit,
 	objects,
-	tools: { avif: 'tools.avif', webp: 'tools.webp', box: raw.tools.box, hit: toolsHit, objects: tools, bare: { avif: 'bare.avif', webp: 'bare.webp', box: raw.bare.box }, ...(string ? { unhung: { avif: 'unhung.avif', webp: 'unhung.webp', box: raw.unhung.box } } : {}) },
+	tools: { ...pair('tools', main), box: raw.tools.box, hit: toolsHit, objects: tools, bare: { ...pair('bare', main), box: raw.bare.box }, ...(string ? { unhung: { ...pair('unhung', main), box: raw.unhung.box } } : {}) },
 	camera: raw.camera,
 	boardSize: raw.boardSize,
 	// The photo for phones held upright. frame: what has to stay in view
 	tall: {
 		size: raw.tall.size,
 		frame: raw.tall.frame,
-		view: views.tall,
+		view: prints[main].tall,
 		hit: upright.hit,
 		objects: places(upright.objects),
-		tools: { avif: 'tall-tools.avif', webp: 'tall-tools.webp', box: raw.tall.tools.box, hit: upright.toolsHit, objects: places(upright.tools) }
+		tools: { ...pair('tall-tools', main), box: raw.tall.tools.box, hit: upright.toolsHit, objects: places(upright.tools) }
 	},
+	time: light.preset,
+	// If the light follows the clock: everything above that looks different at each time of day
+	...(day
+		? {
+				clock: light.clock,
+				day: Object.fromEntries(
+					TIMES.map((time) => {
+						const print = `-${time}`;
+						const patches = { tools: pair('tools', print), bare: pair('bare', print), ...(string ? { unhung: pair('unhung', print) } : {}), tallTools: pair('tall-tools', print) };
+						return [time, { ...prints[print], ...patches, light: `light-board${print}.png`, noteTint: noteTint(day[time]), backdrop: `desk-soft${print}.webp` }];
+					})
+				)
+			}
+		: {}),
 	keys,
 	device: used,
 	// How long a full reshoot of the desk takes, for the estimate shown to the owner; if the desk photo was reused this time, keep the previous figure, plus the upright photo if that one did not have it

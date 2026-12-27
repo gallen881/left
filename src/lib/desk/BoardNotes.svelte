@@ -17,6 +17,7 @@
 		lit = false,
 		light = null,
 		tint = '#ffffff',
+		turning = false,
 		cork = '#c39a6b',
 		toBoard = null,
 		landed = null,
@@ -41,6 +42,8 @@
 		light?: string | null;
 		/** The colour of white paper under this light, multiplied onto the notes; white in the morning, darker at night */
 		tint?: string;
+		/** The time of day is changing: the notes follow as slowly as the photo */
+		turning?: boolean;
 		/** The colour of the cork: what shows below a note's lifted corner */
 		cork?: string;
 		/** Close-up only: turns window coordinates into cm on the cork. Notes can only be picked up when this is given */
@@ -154,7 +157,7 @@
 </script>
 
 <div
-	class={["plane", mode, { lit, sweeps }]}
+	class={["plane", mode, { lit, sweeps, turning }]}
 	bind:this={plane}
 	{@attach keepsStill(() => held !== null)}
 	style:width="{boardSize[0] * unit}px"
@@ -222,7 +225,7 @@
 						style:background-position="{-at.x * unit}px {-at.y * unit}px"
 					></span>
 				{/if}
-				{#if tint !== '#ffffff' && n.kind !== 'sticker'}<span class="dim" aria-hidden="true"></span>{/if}
+				{#if (tint !== '#ffffff' || turning) && n.kind !== 'sticker'}<span class="dim" aria-hidden="true"></span>{/if}
 				{#if toBoard}
 					<!-- Covers the whole note: click to look closer, drag or use the arrow keys to move it. Links can only be clicked up close -->
 					<button
@@ -445,6 +448,21 @@
 		background: var(--tint);
 		mix-blend-mode: multiply;
 		pointer-events: none;
+	}
+	@property --tint {
+		syntax: '<color>';
+		inherits: true;
+		initial-value: #ffffff;
+	}
+	@property --lum {
+		syntax: '<number>';
+		inherits: true;
+		initial-value: 1;
+	}
+	.plane:is(.mini, .full).turning {
+		transition:
+			--tint var(--turn) ease-in-out,
+			--lum var(--turn) ease-in-out;
 	}
 	.note.sticker {
 		filter: brightness(var(--lum));

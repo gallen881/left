@@ -1,5 +1,5 @@
 /**
- * The light on the desk. The owner chooses only three things: where the sun is, how far the curtain is down, and the lamp's brightness and colour;
+ * The light on the desk. The owner chooses only a few things: where the sun is, or that it follows the clock, how far the curtain is down, and the lamp's brightness and colour;
  * the real light values in the scene file are all computed from these here. Shared by the browser (preview), the server (saving) and the render script.
  */
 export const TIMES = ['dawn', 'morning', 'noon', 'dusk', 'night'] as const;
@@ -25,6 +25,8 @@ export interface Light {
 	exposure: number;
 	/** How far the curtain is down, 0 to 1; missing means fully open */
 	blind?: number;
+	/** The light follows the real time in this time zone. The values above are then the morning's, with the lamp as it is in the evening; lightAt gives those of any other time */
+	clock?: string;
 }
 
 export interface LightChoice {
@@ -32,6 +34,8 @@ export interface LightChoice {
 	blind: number;
 	lamp: number;
 	lampColor: string;
+	/** The time zone of the clock the light follows; null when it stays at one time */
+	clock: string | null;
 }
 
 type Sky = Pick<Light, 'sun' | 'window' | 'fill' | 'ambient' | 'exposure'>;
@@ -80,7 +84,8 @@ export const LAMP_COLORS = ['#ffa65c', '#ffc98f', '#fff1e0', '#ffb0b8', '#bcd2ff
 export const LAMP = { power: 0.16, pos: [24, 0, 206], aim: [10, 30, 75] };
 
 /** Turns the light the owner chose into the values in the scene file. */
-export function lightOf({ time, blind, lamp, lampColor }: LightChoice): Light {
+export function lightOf({ time: chosen, blind, lamp, lampColor, clock }: LightChoice): Light {
+	const time = clock ? 'morning' : chosen; // Whatever time it was when the owner started the clock makes no difference
 	const { sun, window, ...rest } = SKY[time];
 	const round = (v: number) => Math.round(v * 1e4) / 1e4;
 	return {
@@ -90,13 +95,52 @@ export function lightOf({ time, blind, lamp, lampColor }: LightChoice): Light {
 		window: { ...window, power: round(window.power * (1 - 0.35 * blind)) },
 		...rest,
 		lamp: lamp > 0 ? { level: lamp, color: lampColor, power: round(LAMP.power * lamp ** 2), pos: LAMP.pos, aim: LAMP.aim } : null,
-		...(blind > 0 ? { blind } : {})
+		...(blind > 0 ? { blind } : {}),
+		...(clock ? { clock } : {})
 	};
 }
 
 export function choiceOf(light: Light): LightChoice {
-	return { time: TIMES.includes(light.preset) ? light.preset : 'morning', blind: light.blind ?? 0, lamp: light.lamp?.level ?? 0, lampColor: light.lamp?.color ?? LAMP_COLORS[1] };
+	return { time: TIMES.includes(light.preset) ? light.preset : 'morning', blind: light.blind ?? 0, lamp: light.lamp?.level ?? 0, lampColor: light.lamp?.color ?? LAMP_COLORS[1], clock: light.clock ?? null };
 }
+
+/** When each time of day begins, in minutes after midnight */
+const BEGINS: Record<Time, number> = { dawn: 5 * 60, morning: 8 * 60, noon: 11 * 60, dusk: 16 * 60, night: 18 * 60 + 30 };
+/** When a light that follows the clock has its lamp on */
+export const LAMPLIT: Time[] = ['dusk', 'night'];
+
+export function isZone(zone: unknown): zone is string {
+	try {
+		return typeof zone === 'string' && zone.length < 60 && !!new Intl.DateTimeFormat('en', { timeZone: zone });
+	} catch {
+		return false;
+	}
+}
+
+/** What a clock on the wall there shows now, in minutes after midnight */
+export function minutesIn(zone: string, now = new Date()): number {
+	const parts = new Intl.DateTimeFormat('en', { timeZone: zone, hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(now);
+	const [h, m, s] = ['hour', 'minute', 'second'].map((type) => Number(parts.find((p) => p.type === type)?.value));
+	return h * 60 + m + s / 60;
+}
+
+/** What time of day it is there now, and in how many milliseconds the next one begins */
+export function timeIn(zone: string, now = new Date()): { time: Time; left: number } {
+	const minutes = minutesIn(zone, now);
+	const time = TIMES.findLast((t) => BEGINS[t] <= minutes) ?? 'night'; // Before dawn it is still last night
+	const next = TIMES.map((t) => BEGINS[t]).find((at) => at > minutes) ?? BEGINS.dawn + 24 * 60;
+	return { time, left: Math.ceil((next - minutes) * 60_000) };
+}
+
+/** The light at one time of day. The same at any time, unless it follows the clock */
+export const lightAt = (light: Light, time: Time): Light =>
+	light.clock ? lightOf({ ...choiceOf(light), time, clock: null, lamp: LAMPLIT.includes(time) ? (light.lamp?.level ?? 0) : 0 }) : light;
+
+/** The light of the whole day; null when it stays at one time */
+export const dayOf = (light: Light) => (light.clock ? (Object.fromEntries(TIMES.map((t) => [t, lightAt(light, t)])) as Record<Time, Light>) : null);
+
+/** The light the desk had at first. How dark the notes get is measured against it */
+export const FIRST = lightOf({ time: 'morning', blind: 0, lamp: 0, lampColor: '#ffffff', clock: null });
 
 /** The lights shot separately on film, in the order of their cells in the proof-light image. The last is the string lights. */
 export const GROUPS = [...TIMES.map((t) => `sun-${t}`), 'window', 'fill', 'ambient', 'lamp', 'lights'];

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DECOR } from '#lib/desk/decor.ts';
 import { addToDesk, takeAway, type Item } from '#lib/desk/layout.ts';
-import { lightOf, TIMES, type Light, type LightChoice } from '#lib/desk/light.ts';
+import { isZone, lightOf, TIMES, type Light, type LightChoice } from '#lib/desk/light.ts';
 import { isColor, paint } from '#lib/desk/looks.ts';
 import { DATA_DIR, db, schema } from './db';
 import { essayTitle } from './markdown';
@@ -137,10 +137,10 @@ export function redecorate({ looks, light }: { looks?: unknown; light?: unknown 
 	const scene = readScene();
 	if (looks !== undefined && !paint(scene, looks)) return '有一樣東西已經不在了，請重新整理再試。';
 	if (light !== undefined) {
-		const { time, blind, lamp, lampColor } = (light ?? {}) as Partial<LightChoice>;
+		const { time, blind, lamp, lampColor, clock = null } = (light ?? {}) as Partial<LightChoice>;
 		const part = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 1;
-		if (!time || !TIMES.includes(time) || !part(blind) || !part(lamp) || !isColor(lampColor)) return '收到的光看不懂。';
-		scene.light = lightOf({ time, blind, lamp, lampColor });
+		if (!time || !TIMES.includes(time) || !part(blind) || !part(lamp) || !isColor(lampColor) || !(clock === null || isZone(clock))) return '收到的光看不懂。';
+		scene.light = lightOf({ time, blind, lamp, lampColor, clock });
 	}
 	writeScene(scene);
 	return null;

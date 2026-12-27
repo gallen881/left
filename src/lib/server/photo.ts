@@ -9,6 +9,8 @@ import { readScene, type Scene } from './scene';
 
 const RENDERS = path.join(DATA_DIR, 'renders');
 const TYPICAL_SECONDS = 1200;
+/** How many times longer it takes when the light follows the clock: every lamp is shot apart, and every photo printed five times */
+const WHOLE_DAY = 1.8;
 
 /** scene: which desk is being shot */
 let shooting: { child: ChildProcess; startedAt: number; scene: string } | null = null;
@@ -27,8 +29,13 @@ function live(): { version: string; seconds: number; scene: Scene } | null {
 	}
 }
 
-/** Roughly how many minutes a reshoot takes, judging by how long the last one took. */
-export const photoMinutes = () => Math.ceil((live()?.seconds ?? TYPICAL_SECONDS) / 60);
+/** Roughly how many seconds a reshoot takes, judging by how long the last one took. */
+function expected(now = live(), scene = readScene()): number {
+	const longer = Number(!!scene.light.clock) - Number(!!now?.scene.light.clock);
+	return (now?.seconds ?? TYPICAL_SECONDS) * WHOLE_DAY ** longer;
+}
+
+export const photoMinutes = () => Math.ceil(expected() / 60);
 
 export const photographedScene = () => live()?.scene ?? null;
 
@@ -40,7 +47,7 @@ export function photoStatus(): PhotoStatus {
 	const now = live();
 	const version = now?.version ?? null;
 	if (shooting) {
-		const total = now?.seconds ?? TYPICAL_SECONDS, spent = (Date.now() - shooting.startedAt) / 1000;
+		const total = expected(now), spent = (Date.now() - shooting.startedAt) / 1000;
 		return { state: 'shooting', minutes: Math.max(1, Math.ceil((total - spent) / 60)), progress: Math.min(0.96, spent / total), version };
 	}
 	if (failed) return { state: 'failed', version };
