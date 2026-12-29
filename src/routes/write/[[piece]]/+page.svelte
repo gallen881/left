@@ -247,7 +247,7 @@
 		</div>
 
 		{#if html !== null}
-			<div class={['proof', { 'article-hand': type === 'article' }]}>
+			<div class="proof article-hand">
 				{#if type === 'article'}<h2>{title || '書名'}</h2>{/if}
 				<div class="prose">{@html html}</div>
 			</div>
