@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { desc } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { DATA_DIR, db, schema } from './db';
 import type { ZipEntry } from './zip';
 
@@ -29,9 +29,9 @@ function fileName(a: Article, taken: Set<string>): string {
 	}
 }
 
-/** The title, date and summary go on top as front matter, which most Markdown editors and blog tools understand. A JSON string is also a valid YAML one. */
-function toMarkdown(a: Article, body: string): string {
-	const facts = [`title: ${JSON.stringify(a.title)}`, `date: ${isoDate(a.publishedAt)}`, `summary: ${JSON.stringify(a.summary)}`, ...(a.isDemo ? ['demo: true'] : [])];
+/** The title, date, summary and the book it is in go on top as front matter, which most Markdown editors and blog tools understand. A JSON string is also a valid YAML one. */
+function toMarkdown(a: Article, book: string, body: string): string {
+	const facts = [`title: ${JSON.stringify(a.title)}`, `date: ${isoDate(a.publishedAt)}`, `category: ${JSON.stringify(book)}`, `summary: ${JSON.stringify(a.summary)}`, ...(a.isDemo ? ['demo: true'] : [])];
 	return `---\n${facts.join('\n')}\n---\n\n${body}\n`;
 }
 
@@ -39,14 +39,16 @@ function toMarkdown(a: Article, body: string): string {
 export function articleFiles(): ZipEntry[] {
 	const taken = new Set<string>();
 	const photos = new Map<string, ZipEntry>();
-	const files = db.select().from(schema.articles).orderBy(desc(schema.articles.publishedAt)).all().map((a): ZipEntry => {
+	const { articles, books } = schema;
+	const rows = db.select({ a: articles, book: books.title }).from(articles).innerJoin(books, eq(articles.bookId, books.id)).orderBy(desc(articles.publishedAt)).all();
+	const files = rows.map(({ a, book }): ZipEntry => {
 		const body = a.body.replace(PHOTO, (address: string, file: string) => {
 			const full = path.join(MEDIA, file);
 			if (!existsSync(full)) return address;
 			if (!photos.has(file)) photos.set(file, { name: file, date: a.publishedAt, read: () => readFile(full) });
 			return file;
 		});
-		return { name: fileName(a, taken), date: a.publishedAt, read: () => Buffer.from(toMarkdown(a, body), 'utf8') };
+		return { name: fileName(a, taken), date: a.publishedAt, read: () => Buffer.from(toMarkdown(a, book, body), 'utf8') };
 	});
 	return [...files, ...photos.values()];
 }

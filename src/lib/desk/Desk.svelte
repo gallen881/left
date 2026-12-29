@@ -471,7 +471,7 @@
 		}
 		else if (tool === 'usb') {
 			trouble = '';
-			if (desk.tools?.things.some((t) => t.kind === 'article')) location.assign('/tools/articles'); // Answered with a file, so the page stays
+			if (desk.tools?.things.some((t) => t.kind === 'book')) location.assign('/tools/articles'); // Answered with a file, so the page stays
 			else trouble = '還沒有文章。';
 		}
 		else if (tool === 'lock' && (await call('POST', '/tools/lock'))) {
@@ -867,7 +867,7 @@
 >
 	<h1 class="visually-hidden">{page.data.site.title}</h1>
 	<p class="visually-hidden">
-		這個網站是一張書桌。書是文章，相簿是相簿，便利貼是隨筆，抽屜裡是收起來的舊東西，上方的布告欄是留言板。
+		這個網站是一張書桌。一本書是一類文章，相簿是相簿，便利貼是隨筆，抽屜裡是收起來的舊東西，上方的布告欄是留言板。
 		用 Tab 鍵走過桌上的東西，按 Enter 先看預覽。
 	</p>
 

@@ -6,4 +6,4 @@ const LETTERS = 'bcdfghjkmnpqrstvwxyz23456789';
 
 export const newCode = () => Array.from({ length: 6 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
 
-export const addressOf = (type: 'article' | 'essay' | 'album', { code }: { code: string }) => `/${type}s/${code}`;
+export const addressOf = (type: 'book' | 'article' | 'essay' | 'album', { code }: { code: string }) => `/${type}s/${code}`;

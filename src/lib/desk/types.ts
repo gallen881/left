@@ -16,12 +16,21 @@ export interface ViewImage {
 	boardQuad: Quad;
 }
 
-export interface ArticleItem {
-	type: 'article';
+/** An article in the contents of its book */
+export interface Chapter {
 	title: string;
-	summary: string;
 	date: string;
 	href: string;
+	isDemo: boolean;
+}
+
+export interface BookItem {
+	type: 'book';
+	title: string;
+	href: string;
+	/** The newest few */
+	articles: Chapter[];
+	count: number;
 	isDemo: boolean;
 }
 
@@ -56,7 +65,7 @@ export interface AlbumItem {
 
 export interface DrawerItem {
 	type: 'drawer';
-	items: { kind: PieceKind; title: string; date: string; href: string; isDemo: boolean }[];
+	items: { kind: PieceKind; title: string; /** A date, or how much is in it */ detail: string; href: string; isDemo: boolean }[];
 }
 
 export interface BoardItem {
@@ -102,7 +111,7 @@ export interface DecorItem {
 	type: 'decor';
 }
 
-export type Content = ArticleItem | EssayItem | AlbumItem | DrawerItem | BoardItem | LockItem | ToolItem | EnvelopeItem | DecorItem;
+export type Content = BookItem | EssayItem | AlbumItem | DrawerItem | BoardItem | LockItem | ToolItem | EnvelopeItem | DecorItem;
 
 export interface PhotoStatus {
 	/** fresh: the photo shows the desk as it is; stale: the desk was changed but not reshot; shooting: a photo is being taken; failed: the last one failed */

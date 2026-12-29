@@ -15,17 +15,27 @@ const db = new Database(path.join(dataDir, 'blog.db'));
 db.pragma('foreign_keys = ON');
 const day = (d) => Math.floor(Date.parse(`2026-12-${String(d).padStart(2, '0')}T09:00:00+08:00`) / 1000);
 
+// The starting scene (scene/default.json) finds the first four by these names; the last one is in the drawer
+const books = [
+	{ slug: 'how-this-desk-works', title: '書桌使用手冊' },
+	{ slug: 'how-the-desk-is-photographed', title: '幕後' },
+	{ slug: 'board-rules', title: '布告欄' },
+	{ slug: 'typesetting-test', title: '排版測試' },
+	{ slug: 'drawer-archive', title: '收進抽屜的舊書' }
+];
+
 const articles = [
 	{
 		slug: 'how-this-desk-works',
+		book: 'how-this-desk-works',
 		title: '這張書桌怎麼用',
-		summary: '桌上的每樣東西都是內容：書是文章，相簿是相簿，便利貼是隨筆，抽屜裡收著舊東西，上面的布告欄是留言板。',
+		summary: '桌上的每樣東西都是內容：書裡是文章，相簿是相簿，便利貼是隨筆，抽屜裡收著舊東西，上面的布告欄是留言板。',
 		date: 20,
 		body: `這個網站沒有選單，也沒有文章列表。你看到的是一張書桌，桌上的東西就是內容。
 
 ## 桌上有什麼
 
-- **書**：一本書是一篇文章。新的書會疊在舊的書上面。
+- **書**：一本書是一個類別，打開是目錄，裡面有好幾篇文章。
 - **相簿**：一本相簿裡是一組相片。
 - **便利貼**：一張便利貼是一篇短短的隨筆。
 - **抽屜**：桌上放不下的舊東西，會收進右邊拉開的抽屜。
@@ -38,7 +48,40 @@ const articles = [
 > 這是示範文章，用來展示書桌的運作方式。`
 	},
 	{
+		slug: 'books-and-contents',
+		book: 'how-this-desk-works',
+		title: '書和目錄',
+		summary: '一本書放同一類的文章。打開書，左邊是書名，右邊是目錄。',
+		date: 19,
+		body: `同一類的文章寫在同一本書裡。
+
+## 怎麼翻
+
+點桌上的書，描圖紙上會先列出最新的幾篇，可以直接點進去。按「打開這本書」，整本攤開來，右邊那一頁是全部的目錄，最新的在最上面。
+
+讀完一篇，按最下面的「回到目錄」，就能接著讀別篇。
+
+## 書會長大
+
+寫得越多，書就越厚。下次重新拍照的時候，就看得出來。
+
+> 這是示範文章。`
+	},
+	{
+		slug: 'what-is-in-the-drawer',
+		book: 'how-this-desk-works',
+		title: '右邊的抽屜',
+		summary: '沒有擺在桌上的書、相簿和便利貼，都在右邊的抽屜裡。',
+		date: 14,
+		body: `桌上放不下，或主人想收起來的東西，都在右邊拉開的抽屜裡。點抽屜就看得到清單，裡面的東西一樣可以打開來讀。
+
+剛做好的新書也會先放在這裡，等書桌重新拍好照片，才會出現在桌上。
+
+> 這是示範文章。`
+	},
+	{
 		slug: 'how-the-desk-is-photographed',
+		book: 'how-the-desk-is-photographed',
 		title: '這張書桌是怎麼拍出來的',
 		summary: '書桌是在 Blender 裡用 1:12 的比例做出來的微縮模型，用真實的鏡頭和光圈算圖，所以才有微縮攝影那種淺淺的景深。',
 		date: 18,
@@ -60,6 +103,7 @@ const articles = [
 	},
 	{
 		slug: 'board-rules',
+		book: 'board-rules',
 		title: '布告欄的規矩',
 		summary: '不用註冊，就能在布告欄上貼便條紙，也可以移動上面的每一張。',
 		date: 15,
@@ -81,7 +125,8 @@ const articles = [
 	},
 	{
 		slug: 'typesetting-test',
-		title: '排版測試：一篇比較長的文章',
+		book: 'typesetting-test',
+		title: '一篇比較長的文章',
 		summary: '用來檢查長文章的排版：標題、段落、清單、引用和程式碼，在桌上和閱讀頁面裡看起來是什麼樣子。',
 		date: 10,
 		body: `這篇示範文章用來檢查長文的排版，內容本身沒有特別的意思。
@@ -112,21 +157,23 @@ node scripts/render.mjs --samples 64
 	},
 	{
 		slug: 'drawer-archive-1',
-		title: '收進抽屜的舊文章（一）',
-		summary: '桌上的書疊太高的時候，最舊的幾本會收進抽屜。打開抽屜，就能看到它們。',
+		book: 'drawer-archive',
+		title: '舊文章（一）',
+		summary: '收在抽屜裡的書，一樣可以打開來讀。',
 		date: 3,
 		archived: true,
-		body: `桌上放不下的時候，最舊的文章會收進抽屜。主人也可以自己決定哪些東西留在桌上、哪些收起來。
+		body: `哪些書留在桌上、哪些收進抽屜，由主人決定。
 
 > 這是示範文章。`
 	},
 	{
 		slug: 'drawer-archive-2',
-		title: '收進抽屜的舊文章（二）',
-		summary: '另一篇收在抽屜裡的示範文章。',
+		book: 'drawer-archive',
+		title: '舊文章（二）',
+		summary: '同一本書裡的另一篇示範文章。',
 		date: 1,
 		archived: true,
-		body: `另一篇收在抽屜裡的示範文章。
+		body: `同一本書裡的另一篇示範文章。
 
 > 這是示範文章。`
 	}
@@ -173,7 +220,7 @@ const notes = [
 	{ kind: 'image', color: '#f7f5f0', x: 80, y: 3, rotation: 5, body: '夜晚的書桌', payload: { file: 'notes/demo-polaroid.webp' } },
 	{ kind: 'text', color: '#f3cfc6', x: 7, y: 33, rotation: 5, body: '移動便條紙的時候，記得別把別人的蓋住喔。' },
 	{ kind: 'text', color: '#cfdfee', x: 28, y: 35, rotation: -6, body: '早安～今天的光線好好。' },
-	{ kind: 'text', color: '#f6f2ea', x: 50, y: 31, rotation: 2, body: '> 書是文章、相簿是相簿、便利貼是隨筆。\n\n記下來了。' },
+	{ kind: 'text', color: '#f6f2ea', x: 50, y: 31, rotation: 2, body: '> 書裡是文章、相簿是相簿、便利貼是隨筆。\n\n記下來了。' },
 	{
 		kind: 'doodle', color: '#f3e3a1', x: 74, y: 34, rotation: -3, body: '',
 		payload: {
@@ -215,10 +262,15 @@ origin('notes/demo-polaroid.webp', 'Demo photo: crop of design/demo-photos/desk-
 db.transaction(() => {
 	for (const t of ['notes', 'articles', 'essays']) db.prepare(`DELETE FROM ${t} WHERE is_demo = 1`).run();
 	db.prepare('DELETE FROM albums WHERE is_demo = 1').run();
+	db.prepare('DELETE FROM books WHERE id NOT IN (SELECT book_id FROM articles)').run();
 
-	const ia = db.prepare(`INSERT INTO articles (code, slug, title, summary, body, published_at, archived, is_demo)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 1)`);
-	for (const a of articles) ia.run(newCode(), a.slug, a.title, a.summary, a.body, day(a.date), a.archived ? 1 : 0);
+	// A demo book the owner has written in is still there, with the title they gave it
+	const ib = db.prepare('INSERT INTO books (code, slug, title) VALUES (?, ?, ?) ON CONFLICT (slug) DO NOTHING');
+	for (const b of books) ib.run(newCode(), b.slug, b.title);
+
+	const ia = db.prepare(`INSERT INTO articles (book_id, code, slug, title, summary, body, published_at, archived, is_demo)
+		VALUES ((SELECT id FROM books WHERE slug = ?), ?, ?, ?, ?, ?, ?, ?, 1)`);
+	for (const a of articles) ia.run(a.book, newCode(), a.slug, a.title, a.summary, a.body, day(a.date), a.archived ? 1 : 0);
 
 	// essays have no slug, so the starting scene refers to them by id: keep demo ids stable
 	const ie = db.prepare('INSERT INTO essays (id, code, body, published_at, is_demo) VALUES (?, ?, ?, ?, 1)');

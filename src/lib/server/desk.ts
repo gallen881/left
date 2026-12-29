@@ -3,13 +3,14 @@ import path from 'node:path';
 import { asc, count, desc, eq, type SQL } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { addressOf } from './address';
+import { allBooks, type Book } from './books';
 import { db, schema, DATA_DIR } from './db';
 import { articleHtml, essayTitle, noteHtml, plain, remember } from './markdown';
 import { notesOnBoard, shuffledNotes, waitingPhotos } from './notes';
 import { photographedScene, photoStatus } from './photo';
 import { catalog, readScene, sameRef, toItem, trinkets, type ContentType, type Ref, type Scene } from './scene';
 import { smallOf } from '#lib/photos.ts';
-import type { Content, Desk, DeskObject, Note, Photo, TallPhoto, ToolName, Tools, ViewImage } from '#lib/desk/types.ts';
+import type { Chapter, Content, Desk, DeskObject, Note, Photo, TallPhoto, ToolName, Tools, ViewImage } from '#lib/desk/types.ts';
 import type { Proof, Setting } from '#lib/desk/darkroom.ts';
 import { DECOR } from '#lib/desk/decor.ts';
 import type { Camera } from '#lib/desk/layout.ts';
@@ -145,7 +146,14 @@ export function albumPhotos(albumId: number, limit?: number): Photo[] {
 	}));
 }
 
-function resolve({ id, ref, kind }: ManifestObject, m: Manifest): Content | null {
+/** The contents of a book, newest first. */
+export function chapters(book: number, limit?: number): (Chapter & { summary: string })[] {
+	const { code, title, summary, publishedAt, isDemo, bookId, id } = schema.articles;
+	const q = db.select({ code, title, summary, publishedAt, isDemo }).from(schema.articles).where(eq(bookId, book)).orderBy(desc(publishedAt), desc(id));
+	return (limit ? q.limit(limit) : q).all().map(({ code, publishedAt, ...a }) => ({ ...a, date: formatDate(publishedAt), href: addressOf('article', { code }) }));
+}
+
+function resolve({ id, ref, kind }: ManifestObject, m: Manifest, books: Book[]): Content | null {
 	if (id in DECOR) return { type: 'decor' };
 	if (kind === 'tools') return { type: 'lock' };
 	if (kind === 'tool') return { type: 'tool', tool: id.replace('tool-', '') as ToolName };
@@ -154,12 +162,12 @@ function resolve({ id, ref, kind }: ManifestObject, m: Manifest): Content | null
 		// Content that is not in the photo is in the drawer: newly written pieces not on the desk yet, and those put away
 		const away = (type: ContentType) => (row: { id: number; slug?: string }) => !m.objects.some((o) => sameRef(o.ref, type, row));
 		const items: Extract<Content, { type: 'drawer' }>['items'] = [];
-		for (const a of db.select().from(schema.articles).orderBy(desc(schema.articles.publishedAt)).all().filter(away('article')))
-			items.push({ kind: 'article', title: a.title, date: formatDate(a.publishedAt), href: addressOf('article', a), isDemo: a.isDemo });
+		for (const b of books.filter(away('book')))
+			items.push({ kind: 'book', title: b.title, detail: `${b.count} 篇`, href: addressOf('book', b), isDemo: b.isDemo });
 		for (const e of db.select().from(schema.essays).orderBy(desc(schema.essays.publishedAt)).all().filter(away('essay')))
-			items.push({ kind: 'essay', title: essayTitle(e.body), date: formatDate(e.publishedAt), href: addressOf('essay', e), isDemo: e.isDemo });
+			items.push({ kind: 'essay', title: essayTitle(e.body), detail: formatDate(e.publishedAt), href: addressOf('essay', e), isDemo: e.isDemo });
 		for (const a of db.select().from(schema.albums).orderBy(desc(schema.albums.publishedAt)).all().filter(away('album')))
-			items.push({ kind: 'album', title: a.title, date: formatDate(a.publishedAt), href: addressOf('album', a), isDemo: a.isDemo });
+			items.push({ kind: 'album', title: a.title, detail: formatDate(a.publishedAt), href: addressOf('album', a), isDemo: a.isDemo });
 		return { type: 'drawer', items };
 	}
 	if (kind === 'board') {
@@ -167,13 +175,8 @@ function resolve({ id, ref, kind }: ManifestObject, m: Manifest): Content | null
 		return { type: 'board', count };
 	}
 	if (!ref) return null;
-	if (ref.type === 'article') {
-		const where = ref.slug ? eq(schema.articles.slug, ref.slug) : eq(schema.articles.id, ref.id ?? -1);
-		const a = db.select().from(schema.articles).where(where).get();
-		return a
-			? { type: 'article', title: a.title, summary: a.summary, date: formatDate(a.publishedAt), href: addressOf('article', a), isDemo: a.isDemo }
-			: null;
-	}
+	const b = books.find((b) => sameRef(ref, 'book', b));
+	if (b) return { type: 'book', title: b.title, href: addressOf('book', b), articles: chapters(b.id, 5).map(({ summary: _, ...a }) => a), count: b.count, isDemo: b.isDemo };
 	if (ref.type === 'essay') {
 		const e = db.select().from(schema.essays).where(eq(schema.essays.id, ref.id ?? -1)).get();
 		return e
@@ -200,8 +203,8 @@ function resolve({ id, ref, kind }: ManifestObject, m: Manifest): Content | null
 
 function label(c: Content): string {
 	switch (c.type) {
-		case 'article':
-			return `${PIECE_NAMES.article}・${c.title}`;
+		case 'book':
+			return `${PIECE_NAMES.book}・${c.title}・${c.count} 篇`;
 		case 'essay':
 			return `${PIECE_NAMES.essay}・${c.excerpt}`;
 		case 'album':
@@ -269,9 +272,10 @@ export function loadDesk(isOwner = false): Desk | null {
 	const now = renderNow();
 	if (!now) return null;
 	const { m, left } = now;
+	const books = allBooks();
 	const present = (list: ManifestObject[]) =>
 		list.flatMap((o): DeskObject[] => {
-			const content = resolve(o, m);
+			const content = resolve(o, m, books);
 			if (!content) return []; // content was removed since this render: not clickable until the next one
 			return [{ id: o.id, index: o.index, kind: o.kind, blur: o.blur, color: o.color, bbox: o.bbox, mask: o.mask, maskBox: o.maskBox, centroid: o.centroid, label: label(content), content }];
 		});
@@ -301,9 +305,12 @@ export function loadDesk(isOwner = false): Desk | null {
 	};
 }
 
-/** The colour of a piece's object on the desk (such as the paper of an essay's sticky note), borrowed by the reading page. */
+/** The colour something has on the desk (such as the paper of an essay's sticky note), borrowed by the reading page. */
 export function sceneColor(type: ContentType, row: { id: number; slug?: string }): string | null {
 	const m = currentRender();
 	const o = m?.objects.find((o) => sameRef(o.ref, type, row));
 	return o?.color ?? null;
 }
+
+/** The colour of every book as the owner wants it now, also of those that are not in the photo. */
+export const coverColors = () => new Map(catalog(readScene()).filter((c) => c.type === 'book').map((c) => [c.id, toItem(c.object).color]));

@@ -3,12 +3,22 @@
 	// The little box and the ball both have their bottom centre at (48, 56) and are 48 wide: the tape uses them as stand-ins until they are in the photo.
 	import type { DecorKind } from './desk/decor';
 
-	let { kind, color, resting = true }: { kind: 'book' | 'album' | 'sticky' | DecorKind; color: string; /** Whether there is a shadow below */ resting?: boolean } = $props();
+	let {
+		kind,
+		color = 'transparent',
+		resting = true
+	}: {
+		kind: 'book' | 'album' | 'sticky' | DecorKind;
+		/** Without one it is only an outline in pencil: something that is not there yet */
+		color?: string;
+		/** Whether there is a shadow below */
+		resting?: boolean;
+	} = $props();
 	// Small lamps hanging in an arc
 	const string = Array.from({ length: 9 }, (_, i) => [7 + i * 10.25, 15 + 26 * Math.sin((Math.PI * i) / 8)]);
 </script>
 
-<svg viewBox="0 0 96 64" aria-hidden="true" style:--c={color}>
+<svg class={{ outline: color === 'transparent' }} viewBox="0 0 96 64" aria-hidden="true" style:--c={color}>
 	{#if kind === 'lights'}
 		<path class="wire" d="M{string.map(([x, y]) => `${x} ${y - 5}`).join(' L')}" />
 		{#each string as [x, y]}
@@ -102,5 +112,16 @@
 	}
 	.name {
 		fill: #f3ecdc;
+	}
+	.outline path {
+		fill: none;
+		stroke: var(--graphite);
+		stroke-width: 1.5;
+		stroke-dasharray: 5 3.6;
+		stroke-linecap: round;
+	}
+	.outline .shade,
+	.outline .name {
+		display: none;
 	}
 </style>

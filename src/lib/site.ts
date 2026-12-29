@@ -11,7 +11,7 @@ export interface Site {
 }
 
 /** Used for whatever the owner has not written */
-export const UNNAMED = { title: 'left', description: '一張書桌：書是文章，相簿是相簿，便利貼是隨筆，上方的布告欄是留言板。' };
+export const UNNAMED = { title: 'left', description: '一張書桌：書裡是文章，相簿是相簿，便利貼是隨筆，上方的布告欄是留言板。' };
 
 export const TITLE_MAX = 40;
 export const DESCRIPTION_MAX = 200;

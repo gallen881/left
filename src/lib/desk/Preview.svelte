@@ -3,6 +3,7 @@
 	import type { Arrangement } from './arrangement.svelte';
 	import Envelope from './Envelope.svelte';
 	import LockForm from './LockForm.svelte';
+	import Contents from '../Contents.svelte';
 	import Miniature from '../Miniature.svelte';
 	import { PIECE_NAMES } from './names';
 	import Sheet from './Sheet.svelte';
@@ -54,10 +55,10 @@
 {/snippet}
 
 <Sheet bind:element={sheet} {side} small={c.type === 'lock'} accent={object.color} labelledby="preview-title" onpushed={onclose}>
-	{#if c.type === 'article'}
+	{#if c.type === 'book'}
 		<h2 id="preview-title">{c.title}</h2>
-		<p class="byline">{c.date} {#if c.isDemo}<span class="demo-stamp">示範</span>{/if}</p>
-		<p class="summary">{c.summary}</p>
+		<p class="byline">{c.count} 篇 {#if c.isDemo}<span class="demo-stamp">示範</span>{/if}</p>
+		<div class="contents"><Contents articles={c.articles} stamped={c.isDemo} /></div>
 		<div class="actions">
 			<a class="pencil-button" href={c.href}>打開這本書 {@render arrow()}</a>
 			<button class="pencil-button quiet" type="button" onclick={onclose}>放回桌上</button>
@@ -125,7 +126,7 @@
 					<li>
 						<a href={item.href}>{item.title}</a>
 						<span class="when">
-							{PIECE_NAMES[item.kind]}・{item.date}
+							{PIECE_NAMES[item.kind]}・{item.detail}
 							{#if item.isDemo}<span class="demo-stamp">示範</span>{/if}
 						</span>
 					</li>
@@ -155,6 +156,9 @@
 		font-weight: 400;
 		line-height: 1.35;
 		text-wrap: balance;
+	}
+	.contents {
+		margin: 0 0 1.4rem;
 	}
 	.summary {
 		margin: 0 0 1.4rem;

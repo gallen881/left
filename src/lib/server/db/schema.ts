@@ -28,22 +28,39 @@ export const sessions = sqliteTable('sessions', {
 	createdAt: createdAt()
 });
 
-/** Articles: a book on the desk. Those not in the photo are in the right drawer, so archived is no longer used (drop the column once the old version of the site has stopped). */
-export const articles = sqliteTable('articles', {
+/** Books: a book on the desk holds the articles of one category. There are no empty ones: a book comes with its first article and goes with its last. */
+export const books = sqliteTable('books', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
 	/** The random code in its address */
-	code: text('code').notNull().default('').unique(),
-	/** The address it had before codes, which still leads to it, and its name in the starting scene. Pieces written since then repeat the code. */
+	code: text('code').notNull().unique(),
+	/** Its name in the starting scene. Books made by the owner repeat the code. */
 	slug: text('slug').notNull().unique(),
-	title: text('title').notNull(),
-	summary: text('summary').notNull(),
-	body: text('body').notNull(),
-	publishedAt: integer('published_at', { mode: 'timestamp' }).notNull(),
-	archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
-	isDemo: integer('is_demo', { mode: 'boolean' }).notNull().default(false)
+	title: text('title').notNull()
 });
 
-/** Essays: a sticky note on the desk. archived is no longer used, as above. */
+/** Articles: written in a book. archived is no longer used, as below. */
+export const articles = sqliteTable(
+	'articles',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		bookId: integer('book_id')
+			.notNull()
+			.references(() => books.id),
+		/** The random code in its address */
+		code: text('code').notNull().default('').unique(),
+		/** The address it had before codes, which still leads to it. Pieces written since then repeat the code. */
+		slug: text('slug').notNull().unique(),
+		title: text('title').notNull(),
+		summary: text('summary').notNull(),
+		body: text('body').notNull(),
+		publishedAt: integer('published_at', { mode: 'timestamp' }).notNull(),
+		archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
+		isDemo: integer('is_demo', { mode: 'boolean' }).notNull().default(false)
+	},
+	(t) => [index('articles_book').on(t.bookId, t.publishedAt)]
+);
+
+/** Essays: a sticky note on the desk. Those not in the photo are in the right drawer, so archived is no longer used (drop the column once the old version of the site has stopped). */
 export const essays = sqliteTable('essays', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
 	/** The random code in its address */

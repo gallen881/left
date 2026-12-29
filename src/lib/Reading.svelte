@@ -7,6 +7,7 @@
 
 	let {
 		byline,
+		book = null,
 		title,
 		isDemo = false,
 		accent = null,
@@ -18,6 +19,8 @@
 	}: {
 		/** The line below the title: a date, a number of photos */
 		byline: string;
+		/** Articles: the book this is in, which has the way to the others */
+		book?: { title: string; href: string } | null;
 		title: string;
 		isDemo?: boolean;
 		accent?: string | null;
@@ -50,7 +53,7 @@
 		<main class={["sheet", { wide }]} style:--accent={accent ?? 'var(--graphite)'}>
 			<span class="ribbon" aria-hidden="true"></span>
 			<h1 class={{ 'article-hand': articleHand }}>{title}</h1>
-			<p class="byline">{byline} {#if isDemo}<span class="demo-stamp">示範</span>{/if} {#if edit}<a href={edit}>修改</a>{/if}</p>
+			<p class="byline"><span>{#if book}<a href={book.href}>{book.title}</a>・{/if}{byline}</span> {#if isDemo}<span class="demo-stamp">示範</span>{/if} {#if edit}<a href={edit}>修改</a>{/if}</p>
 			{@render children()}
 		</main>
 	{/if}

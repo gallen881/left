@@ -22,14 +22,19 @@
 	interface Draft {
 		type: 'article' | 'essay' | 'album';
 		title: string;
-		/** The summary of a book, or the description of an album */
+		/** The summary of an article, or the description of an album */
 		summary: string;
 		body: string;
 		photos: AlbumPhoto[];
+		/** The book an article goes in; 0 for a new one with this title */
+		book: number;
+		bookTitle: string;
 	}
-	const BLANK: Draft = { type: 'article', title: '', summary: '', body: '', photos: [] };
 
 	let { data, form }: PageProps = $props();
+
+	// svelte-ignore state_referenced_locally
+	const BLANK: Draft = { type: 'article', title: '', summary: '', body: '', photos: [], book: data.books[0]?.id ?? 0, bookTitle: '' };
 
 	// svelte-ignore state_referenced_locally
 	const start: Draft = (form?.type ? form : data.was) ?? BLANK;
@@ -38,6 +43,8 @@
 	let title = $state(start.title);
 	let summary = $state(start.summary);
 	let body = $state(start.body);
+	let book = $state(start.book);
+	let bookTitle = $state(start.bookTitle);
 	let prints = $state(start.photos.map(printOf));
 	let pending = $state(false);
 	let edited = $state(false); // Changed since it was sent: the earlier error need not be shown any more
@@ -49,7 +56,11 @@
 	let aside = $state.raw<Draft | null>(null);
 	// svelte-ignore state_referenced_locally
 	let place = $state(form && 'place' in form && form.place === false ? 'drawer' : 'desk');
-	const full = $derived(data.full.includes(type));
+	const full = $derived(data.full.includes(type === 'article' ? 'book' : type));
+	/** Something new for the desk. An article in a book that is already there is not */
+	const placing = $derived(type === 'article' ? !book : !data.was);
+	/** The book it was in is left empty */
+	const leaving = $derived(data.alone && book !== data.was?.book ? data.books.find((b) => b.id === data.was?.book)?.title : null);
 	const where = $derived(full ? 'drawer' : place);
 	let ready = $state(false);
 	// svelte-ignore state_referenced_locally
@@ -63,10 +74,11 @@
 	const key = $derived(`draft:${page.params.piece ?? 'new'}`);
 	const photos = $derived(prints.filter((p) => p.file).map(({ file, caption }) => ({ file, caption })));
 	const developing = $derived(coming.length > 0 || (type === 'album' && prints.some((p) => p.state === 'queued' || p.state === 'sending')));
-	const same = (a: Draft, b: Draft) => a.title === b.title && a.summary === b.summary && a.body === b.body && JSON.stringify(a.photos) === JSON.stringify(b.photos);
+	const same = (a: Draft, b: Draft) => a.title === b.title && a.summary === b.summary && a.body === b.body && a.bookTitle === b.bookTitle && (!data.was || a.book === b.book) && JSON.stringify(a.photos) === JSON.stringify(b.photos);
 
 	function lay(d: Draft) {
-		({ type, title, summary, body } = d);
+		({ type, title, summary, body, book, bookTitle } = d);
+		if (book && !data.books.some((b) => b.id === book)) ({ book } = BLANK); // Gone since
 		prints = (d.photos ?? []).map(printOf);
 	}
 
@@ -80,14 +92,14 @@
 	});
 
 	$effect(() => {
-		const now = { type, title, summary, body, photos };
+		const now = { type, title, summary, body, photos, book, bookTitle };
 		if (!ready) return;
 		if (same(now, blank)) local.remove(key);
 		else local.set(key, JSON.stringify(now));
 	});
 
 	function startOver() {
-		const now = { type, title, summary, body, photos };
+		const now = { type, title, summary, body, photos, book, bookTitle };
 		lay(aside ?? blank);
 		aside = aside ? null : now;
 	}
@@ -152,11 +164,19 @@
 	const BOOK = '#4f6478', NOTE = '#f3e3a1', ALBUM = '#5a4a3f';
 	const kind = $derived(({ article: 'book', essay: 'sticky', album: 'album' } as const)[type]);
 	const color = $derived({ article: BOOK, essay: NOTE, album: ALBUM }[type]);
-	const what = $derived({ article: '這本書', essay: '這張便利貼', album: '這本相簿' }[type]);
+	const what = $derived({ article: '這篇文章', essay: '這張便利貼', album: '這本相簿' }[type]);
 	/** Without a summary the beginning of the article is used, so show that sentence faintly in the field */
 	const opening = $derived(body.replace(/!\[.*?\]\(.*?\)/g, '').replace(/[#>*_`\[\]-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40));
 
-	const heading = $derived(data.was ? `修改${what}` : { article: '寫一本新書', essay: '寫一張便利貼', album: '做一本相簿' }[type]);
+	/** The pen stops at whatever is missing */
+	const missing = $derived(
+		type === 'album' ? (title.trim() ? '[type=file]' : '[name=title]')
+		: type === 'essay' || !body.trim() ? '[name=body]'
+		: !book && !bookTitle.trim() ? '[name=bookTitle]'
+		: title.trim() ? '[name=body]' : '[name=title]'
+	);
+
+	const heading = $derived(data.was ? `修改${what}` : { article: '寫一篇文章', essay: '寫一張便利貼', album: '做一本相簿' }[type]);
 </script>
 
 <Meta title={heading} />
@@ -191,11 +211,10 @@
 				}
 				await update({ reset: false });
 				pending = edited = false;
-				// The pen stops at whatever is missing
 				if (result.type === 'failure') {
 					html = null;
 					await tick();
-					sheet?.querySelector<HTMLElement>(type !== 'essay' && !title.trim() && (body.trim() || type === 'album') ? '[name=title]' : type === 'album' ? '[type=file]' : '[name=body]')?.focus();
+					sheet?.querySelector<HTMLElement>(missing)?.focus();
 				}
 				if (action.search === '?/preview' && result.type === 'success') html = String(result.data?.html ?? '');
 			};
@@ -212,7 +231,7 @@
 				<fieldset class="pick">
 					<legend class="visually-hidden">要寫成什麼</legend>
 					<label class="named" data-name="文章">
-						<input class="visually-hidden" type="radio" name="type" value="article" aria-label="文章，會變成一本書" bind:group={type} />
+						<input class="visually-hidden" type="radio" name="type" value="article" aria-label="文章，寫在一本書裡" bind:group={type} />
 						<Miniature kind="book" color={BOOK} />
 					</label>
 					<label class="named" data-name="隨筆">
@@ -225,9 +244,29 @@
 					</label>
 				</fieldset>
 			{/if}
+			{#if type === 'article'}
+				<fieldset class="pick books">
+					<legend class="visually-hidden">寫在哪一本書裡</legend>
+					{#each data.books as b (b.id)}
+						<label>
+							<input class="visually-hidden" type="radio" name="book" value={b.id} bind:group={book} />
+							<Miniature kind="book" color={b.color} />
+							<span>{b.title}</span>
+						</label>
+					{/each}
+					<label class="named" data-name="新的書">
+						<input class="visually-hidden" type="radio" name="book" value={0} aria-label="一本新的書" bind:group={book} />
+						<Miniature kind="book" />
+					</label>
+				</fieldset>
+				{#if leaving}<p class="leaving">「{leaving}」裡沒有別的文章，會一起收走</p>{/if}
+				{#if !book}
+					<input class="pencil-field book-title" name="bookTitle" bind:value={bookTitle} autocomplete="off" placeholder="書名" aria-label="新的書的書名" />
+				{/if}
+			{/if}
 			{#if type !== 'essay'}
 				{const album = $derived(type === 'album')}
-				<input class="pencil-field title" name="title" bind:value={title} autocomplete="off" placeholder={album ? '相簿名' : '書名'} aria-label={album ? '相簿名' : '書名'} />
+				<input class="pencil-field title" name="title" bind:value={title} autocomplete="off" placeholder={album ? '相簿名' : '標題'} aria-label={album ? '相簿名' : '標題'} />
 				<input class="pencil-field" name="summary" bind:value={summary} autocomplete="off" placeholder={(!album && opening) || (album ? '說明' : '簡介')} aria-label={album ? '相簿的說明，可以不寫' : '一句話簡介，不寫的話會用文章開頭代替'} />
 			{/if}
 			{#if type === 'album'}
@@ -248,12 +287,12 @@
 
 		{#if html !== null}
 			<div class="proof article-hand">
-				{#if type === 'article'}<h2>{title || '書名'}</h2>{/if}
+				{#if type === 'article'}<h2>{title || '標題'}</h2>{/if}
 				<div class="prose">{@html html}</div>
 			</div>
 		{/if}
 
-		{#if !data.was}
+		{#if placing}
 			<fieldset class="pick where">
 				<legend class="visually-hidden">寫好放在哪裡</legend>
 				<label class="named" data-name={full ? '桌上滿了' : `桌上・約 ${data.minutes} 分`}>
@@ -286,7 +325,7 @@
 				{/if}
 			{/if}
 			{#if data.was}
-				<span class="tear"><TearButton bind:tear {what} cost={type === 'album' ? `${prints.length} 張相片也拿不回來` : undefined} onremove={remove} ontorn={away} /></span>
+				<span class="tear"><TearButton bind:tear {what} cost={type === 'album' ? `${prints.length} 張相片也拿不回來` : data.alone ? '撕了就拿不回來，書也會一起收走' : undefined} onremove={remove} ontorn={away} /></span>
 			{/if}
 		</div>
 		{#if tear === 'half'}<Rip up />{/if}
@@ -394,6 +433,34 @@
 	.title {
 		font-size: var(--step-2);
 	}
+	/* The books on the desk, in their own colours */
+	.books {
+		flex-wrap: wrap;
+		align-items: flex-start;
+		gap: 0.8rem 1.1rem;
+	}
+	.books label {
+		width: 92px;
+		font-size: var(--step--1);
+		line-height: 1.45;
+		text-align: center;
+	}
+	.books span {
+		display: block;
+		margin-top: 0.35rem;
+		overflow-wrap: anywhere;
+		text-wrap: balance;
+	}
+	/* Only the names tell them apart, so those stay readable */
+	.books label:not(:has(:checked)) > span {
+		opacity: 1;
+		color: var(--graphite-soft);
+	}
+	.leaving {
+		margin: -1rem 0 1.4rem;
+		color: var(--graphite-soft);
+		font-size: var(--step--1);
+	}
 	input::placeholder {
 		color: var(--graphite-soft);
 		opacity: 1;
@@ -455,6 +522,12 @@
 		}
 		.where label {
 			flex: 0 1 132px;
+		}
+		.books {
+			gap: 0.5rem;
+		}
+		.books label {
+			flex: 0 0 calc((100% - 1rem) / 3);
 		}
 		.actions {
 			flex-wrap: wrap;
