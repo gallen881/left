@@ -65,7 +65,7 @@
 	{:else if c.type === 'essay'}
 		<h2 id="preview-title" class="visually-hidden">隨筆：{c.excerpt}</h2>
 		<div class="essay" style:--paper={object.color ?? '#f3e3a1'}>
-			{@html c.html}
+			<div class="article-hand">{@html c.html}</div>
 			<p class="byline">{c.date} {#if c.isDemo}<span class="demo-stamp">示範</span>{/if}</p>
 		</div>
 		<div class="actions">
