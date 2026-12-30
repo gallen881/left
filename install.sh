@@ -18,7 +18,7 @@ BLENDER_SHA256=1109ac2261edee8d1074283ddefc6f150a7590e1d6c73ac00144ce64cc81ffad
 usage() {
 	cat <<TEXT
 Installs left, a blog on a desk, as a service that starts with the machine, reachable over plain HTTP.
-Run it again from a newer copy of the code to update; posts, photos and settings are kept.
+To update, run update.sh, or this again from a newer copy of the code; posts, photos and settings are kept.
 
   sudo ./install.sh [options]
 
@@ -228,6 +228,7 @@ npm_as_site() { as_site env HOME="$new/.home" DATA_DIR="$new/.home" npm --no-aud
 npm_as_site ci --ignore-scripts && npm_as_site run build && npm_as_site prune --omit=dev --ignore-scripts ||
 	die "building the site failed; the messages above say why"
 rm -rf "$new/.home" "$new/.svelte-kit"
+cp "$SOURCE/package-lock.json" "$new/" # npm prune rewrites it, and update.sh compares the files with the newest ones
 chown -R root: "$new"
 if have restorecon; then restorecon -R "$PREFIX" || true; fi
 
@@ -369,6 +370,7 @@ Until the first ones are ready, the page says so, and then shows the desk by its
   progress of the photos   journalctl -fu $NAME-photo
   take them again          systemctl start $NAME-photo
   messages of the site     journalctl -u $NAME
+  update                   $PREFIX/app/update.sh
   new password             $PREFIX/app/install.sh --password
   settings                 $SETTINGS
   back up this folder      $DATA
