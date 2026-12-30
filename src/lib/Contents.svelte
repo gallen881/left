@@ -36,7 +36,9 @@
 		line-height: 1.6;
 		text-decoration: none;
 	}
+	/* The sizes can be set from outside: handwriting has thin strokes and needs larger ones */
 	.name {
+		font-size: var(--entry, inherit);
 		min-width: 0;
 		overflow-wrap: anywhere;
 		text-wrap: pretty;
@@ -46,6 +48,11 @@
 	}
 	a:hover .name {
 		text-decoration-color: currentColor;
+	}
+	/* A stamp, whatever hand the page is written in and however large */
+	.demo-stamp {
+		font-size: 0.7rem;
+		font-family: var(--hand);
 	}
 	.dots {
 		flex: 1 0 1.4rem;
@@ -58,13 +65,13 @@
 	.date {
 		flex: none;
 		color: var(--graphite-soft);
-		font-size: var(--step--1);
+		font-size: var(--aside, var(--step--1));
 	}
 	p {
 		margin: 0;
 		color: var(--graphite-soft);
-		font-size: var(--step--1);
-		line-height: 1.75;
+		font-size: var(--aside, var(--step--1));
+		line-height: 1.7;
 		text-wrap: pretty;
 	}
 </style>

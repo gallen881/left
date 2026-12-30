@@ -385,12 +385,15 @@
 		if (id) buttons[id]?.focus({ preventScroll: true });
 	}
 
-	// The words on a sticky note are in the owner's handwriting, a font of many small files. The front page does not wait for it:
-	// pointing at a note fetches the few files its words need, so they are usually there when it opens (until then, the usual font shows)
+	// The words on a sticky note and in an open book are in the owner's handwriting, a font of many small files. The front page does not wait for it:
+	// pointing at a note, or taking a first look at a book, fetches the few files its words need, so they are usually there when it opens (until then, the usual font shows)
 	$effect(() => {
-		const c = (opened ?? active)?.content;
-		if (c?.type !== 'essay') return;
-		const words = c.html.replace(/<[^>]*>/g, '');
+		const note = (opened ?? active)?.content, book = opened?.content;
+		const words =
+			note?.type === 'essay' ? note.html.replace(/<[^>]*>/g, '')
+			: book?.type === 'book' ? [book.title, '目錄篇', ...book.articles.flatMap((a) => [a.title, a.date])].join('')
+			: '';
+		if (!words) return;
 		import('../assets/article-hand/article-hand.css').then(() => document.fonts.load('1em "Article Hand"', words)).catch(() => {});
 	});
 

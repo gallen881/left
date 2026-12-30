@@ -1,7 +1,8 @@
 <script lang="ts">
-	// A book from the desk, open in front of the reader: its title on the left page, the contents on the right.
+	// A book from the desk, open in front of the reader: its title on the left page, the contents on the right, in the handwriting of its articles.
 	import { enhance } from '$app/forms';
 	import { navigating, page } from '$app/state';
+	import '#lib/assets/article-hand/article-hand.css';
 	import BackTag from '#lib/BackTag.svelte';
 	import Backdrop from '#lib/Backdrop.svelte';
 	import Contents from '#lib/Contents.svelte';
@@ -35,9 +36,9 @@
 							<a class="pencil-button quiet" href={page.url.pathname}>不改了</a>
 						</form>
 					{:else}
-						<h1>{data.title}</h1>
+						<h1 class="article-hand">{data.title}</h1>
 						<p class="byline">
-							{data.articles.length} 篇
+							<span class="article-hand">{data.articles.length} 篇</span>
 							{#if isDemo}<span class="demo-stamp">示範</span>{/if}
 							{#if data.mayEdit}<a href="?edit">修改</a>{/if}
 						</p>
@@ -46,7 +47,7 @@
 			</div>
 		</div>
 		<div class="half right">
-			<section class="page" aria-labelledby="contents">
+			<section class="page article-hand" aria-labelledby="contents">
 				<h2 id="contents">目錄</h2>
 				<Contents articles={data.articles} stamped={isDemo} />
 			</section>
@@ -133,6 +134,9 @@
 		color: var(--graphite-soft);
 		font-size: var(--step--1);
 	}
+	.byline .article-hand {
+		font-size: var(--step-0);
+	}
 	form .pencil-field {
 		font-size: var(--step-2);
 		text-align: center;
@@ -145,13 +149,15 @@
 		margin: 0.4rem 0;
 	}
 	h2 {
-		margin: 0 0 1.4rem;
-		font-size: var(--step-1);
+		margin: 0 0 1.2rem;
+		font-size: var(--step-2);
 		font-weight: 400;
 		line-height: 1.4;
 	}
 	.right .page {
-		--apart: 1.1rem;
+		--apart: 1.15rem;
+		--entry: var(--step-1);
+		--aside: var(--step-0);
 	}
 	.opening .left {
 		animation: open 620ms cubic-bezier(0.3, 0.1, 0.2, 1) both;
@@ -201,6 +207,8 @@
 			padding: 2.6rem 1.35rem 1.6rem;
 		}
 		.right .page {
+			--entry: 1.1875rem;
+			--aside: 1rem;
 			min-height: 50vh;
 			padding: 0.6rem 1.35rem 2.4rem;
 		}
