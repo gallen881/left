@@ -28,8 +28,8 @@
 			<li>
 				<BigNote kind="image" color="#fffdf9" pin={false} tear={tears[p.id] ?? 'whole'}>
 					<img src={p.src} alt={p.caption || `${p.authorName}寄來的相片`} width={p.width} height={p.height} />
-					{#if p.caption}<p class="caption">{p.caption}</p>{/if}
-					<p class="by">— {p.authorName}</p>
+					{#if p.caption}<p class="caption article-hand">{p.caption}</p>{/if}
+					<p class="by article-hand">— {p.authorName}</p>
 				</BigNote>
 				<div class="actions">
 					{#if tears[p.id] === 'half'}

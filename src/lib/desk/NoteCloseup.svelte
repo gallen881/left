@@ -37,20 +37,20 @@
 <Sheet bind:element={sheet} {side} accent={note.kind === 'sticker' ? null : note.color} label="{note.authorName}的便條紙" onpushed={onclose}>
 	<BigNote kind={note.kind} color={note.color} n={note.id} tape={note.isOwner ? tape : null} {tear}>
 		{#if note.kind === 'text'}
-			<div class="words">{@html note.html}</div>
+			<div class="words article-hand">{@html note.html}</div>
 		{:else if note.kind === 'doodle'}
 			<svg class="doodle" viewBox={p.viewBox ?? '0 0 100 100'} role="img" aria-label={note.excerpt ? `塗鴉：${note.excerpt}` : '手繪塗鴉'}>
 				{#each p.paths ?? [] as d}<path {d} />{/each}
 			</svg>
-			{#if note.excerpt}<p class="caption">{note.excerpt}</p>{/if}
+			{#if note.excerpt}<p class="caption article-hand">{note.excerpt}</p>{/if}
 		{:else if note.kind === 'image'}
 			<img src="/media/{p.file}" alt={note.excerpt || '便條紙上的圖片'} width={p.width} height={p.height} />
-			{#if note.excerpt}<p class="caption">{note.excerpt}</p>{/if}
+			{#if note.excerpt}<p class="caption article-hand">{note.excerpt}</p>{/if}
 		{:else}
 			<div class="stuck"><Sticker name={p.sticker ?? ''} /></div>
 		{/if}
 		{#if note.kind !== 'sticker'}
-			<p class="by">— {note.authorName}{#if note.isOwner}<span class="visually-hidden">（主人）</span>{/if}</p>
+			<p class="by article-hand">— {note.authorName}{#if note.isOwner}<span class="visually-hidden">（主人）</span>{/if}</p>
 		{/if}
 	</BigNote>
 	<p class="byline">{note.date} {#if note.isDemo}<span class="demo-stamp">示範</span>{/if}</p>

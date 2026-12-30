@@ -144,7 +144,9 @@
 	function fade(el: HTMLElement) {
 		const look = () => el.classList.toggle('cut', el.scrollHeight > el.clientHeight + 3);
 		look();
-		document.fonts?.ready.then(look);
+		// The handwriting arrives after the page and takes up a different amount of room
+		document.fonts?.addEventListener('loadingdone', look);
+		return () => document.fonts?.removeEventListener('loadingdone', look);
 	}
 
 	const describe = (n: Note) =>
@@ -195,22 +197,22 @@
 					<span class="pin"><Pin n={n.id} tape={n.isOwner ? tape : null} /></span>
 				{/if}
 				{#if n.kind === 'text'}
-					<div class="words" {@attach fade}>{@html n.html}</div>
+					<div class="words article-hand" {@attach fade}>{@html n.html}</div>
 				{:else if n.kind === 'doodle'}
 					{const p = $derived(n.payload as { viewBox?: string; paths?: string[] } | null)}
 					<svg class="doodle" viewBox={p?.viewBox ?? '0 0 100 100'} role="img" aria-label={n.excerpt ? `塗鴉：${n.excerpt}` : '手繪塗鴉'}>
 						{#each p?.paths ?? [] as d}<path {d} />{/each}
 					</svg>
-					{#if n.excerpt}<p class="caption">{n.excerpt}</p>{/if}
+					{#if n.excerpt}<p class="caption article-hand">{n.excerpt}</p>{/if}
 				{:else if n.kind === 'sticker'}
 					<Sticker name={String((n.payload as { sticker?: string } | null)?.sticker ?? '')} />
 				{:else if n.kind === 'image'}
 					<img src="/media/{(n.payload as { file?: string } | null)?.file}" alt={n.excerpt || '便條紙上的圖片'} loading="lazy" />
-					{#if n.excerpt}<p class="caption">{n.excerpt}</p>{/if}
+					{#if n.excerpt}<p class="caption article-hand">{n.excerpt}</p>{/if}
 				{/if}
 				{#if n.kind !== 'sticker'}
 					<p class="by">
-						<span class="name">— {n.authorName}{#if n.isOwner}<span class="visually-hidden">（主人）</span>{/if}</span>
+						<span class="name article-hand">— {n.authorName}{#if n.isOwner}<span class="visually-hidden">（主人）</span>{/if}</span>
 						{#if n.isDemo}<span class="demo-stamp">示範</span>{/if}
 					</p>
 				{:else if n.isDemo}
@@ -295,13 +297,14 @@
 			1px 1px 1px rgb(45 32 20 / 0.18),
 			4px 6px 9px -2px rgb(45 32 20 / 0.32);
 		color: var(--graphite);
-		font-size: 15px;
-		line-height: 1.6;
+		/* The handwriting has thin strokes and small characters, so it is written larger than the usual font would be */
+		font-size: 16px;
+		line-height: 1.5;
 	}
 	/* Longer texts are written a little smaller */
 	.long .words {
-		font-size: 13px;
-		line-height: 1.5;
+		font-size: 14px;
+		line-height: 1.4;
 	}
 	/* One lifted corner: this note can be picked up. The corner is cut out in the background without a filter, so many notes do not slow things down */
 	.note.movable:not(.sticker) {
@@ -431,6 +434,9 @@
 	}
 	.name {
 		min-width: 0;
+		color: var(--graphite);
+		font-size: 14px;
+		line-height: 1.2;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -491,8 +497,8 @@
 	.caption {
 		text-wrap: pretty;
 		margin: 2px 0 0;
-		font-size: 13px;
-		line-height: 1.35;
+		font-size: 14px;
+		line-height: 1.3;
 	}
 	.by {
 		display: flex;

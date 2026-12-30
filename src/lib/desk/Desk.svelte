@@ -385,8 +385,13 @@
 		if (id) buttons[id]?.focus({ preventScroll: true });
 	}
 
-	// The words on a sticky note and in an open book are in the owner's handwriting, a font of many small files. The front page does not wait for it:
-	// pointing at a note, or taking a first look at a book, fetches the few files its words need, so they are usually there when it opens (until then, the usual font shows)
+	// Whatever somebody wrote (sticky notes, open books, the notes on the board) is in handwriting, a font of many small files.
+	// The photo comes first: only once it shows are the files fetched that the notes on the board need (until then, the usual font shows)
+	const handwriting = () => import('../assets/article-hand/article-hand.css');
+	$effect(() => {
+		if (look && (view === 'board' ? boardLoaded : deskLoaded)) handwriting().catch(() => {});
+	});
+	// Pointing at a sticky note, or taking a first look at a book, fetches what its words need, so they are usually there when it opens
 	$effect(() => {
 		const note = (opened ?? active)?.content, book = opened?.content;
 		const words =
@@ -394,7 +399,7 @@
 			: book?.type === 'book' ? [book.title, '目錄篇', ...book.articles.flatMap((a) => [a.title, a.date])].join('')
 			: '';
 		if (!words) return;
-		import('../assets/article-hand/article-hand.css').then(() => document.fonts.load('1em "Article Hand"', words)).catch(() => {});
+		handwriting().then(() => document.fonts.load('1em "Article Hand"', words)).catch(() => {});
 	});
 
 	// ------------------------------------------------------------ the owner's drawer

@@ -93,7 +93,7 @@
 </script>
 
 {#snippet signature()}
-	<label class="sign">
+	<label class={['sign', { 'article-hand': html !== null }]}>
 		<span aria-hidden="true">—</span>
 		<input class="pencil-field" name="name" bind:value={draft.name} maxlength={LIMIT.name} autocomplete="nickname" placeholder="名字" aria-label="你的名字，會寫在便條紙上" />
 	</label>
@@ -131,7 +131,7 @@
 				<BigNote kind={draft.kind} color={draft.kind === 'image' ? '#fffdf9' : draft.color} tape={owner ? tape : null}>
 					{#if draft.kind === 'text'}
 						{#if html !== null}
-							<div class="words">{@html html}</div>
+							<div class="words article-hand">{@html html}</div>
 						{:else}
 							<textarea bind:value={draft.text} maxlength={LIMIT.text} aria-label="便條紙的內容，可以用 Markdown"></textarea>
 						{/if}

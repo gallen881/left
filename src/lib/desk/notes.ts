@@ -35,7 +35,7 @@ export function roughSize(kind: NoteKind, length = 0): [number, number] {
 	if (kind === 'sticker') return [9, 9];
 	if (kind === 'image') return [11, length ? 17 : 15];
 	if (kind === 'doodle') return [14, 18.5];
-	return [14, Math.min(19, Math.max(12, 6.5 + 2.4 * Math.ceil(length / 7)))];
+	return [14, Math.min(19, Math.max(12, 6.5 + 2.4 * Math.ceil(length / 6)))];
 }
 
 /** The emptiest place on the cork: covers other notes as little as possible, and picks at random among equally empty places. */
