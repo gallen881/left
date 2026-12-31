@@ -50,7 +50,7 @@
 			aria-invalid={!!message}
 			aria-describedby={message ? 'lock-message' : undefined}
 		/>
-		<button class="pencil-button" type="submit" aria-label="打開抽屜" aria-disabled={pending}><Sketch name="key" /> 打開</button>
+		<button class="pencil-button" type="submit" aria-disabled={pending}><Sketch name="key" /> 開鎖</button>
 	</div>
 	<p id="lock-message" role="alert">{message}</p>
 </form>
