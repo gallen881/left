@@ -55,8 +55,8 @@
 	</BigNote>
 	<p class="byline">{note.date} {#if note.isDemo}<span class="demo-stamp">示範</span>{/if}</p>
 	<div class="actions" style:visibility={tear === 'torn' ? 'hidden' : undefined}>
-		<button class="pencil-button" type="button" onclick={() => (tear === 'half' ? (tear = 'whole') : onclose())}>{tear === 'half' ? '不撕了' : '貼回去'}</button>
-		{#if owner}<span class="tear"><TearButton bind:tear what="這張便條紙" {onremove} {ontorn} /></span>{/if}
+		<button class={['pencil-button', { quiet: tear !== 'half' }]} type="button" onclick={() => (tear === 'half' ? (tear = 'whole') : onclose())}>{tear === 'half' ? '不撕了' : '貼回去'}</button>
+		{#if owner}<span class={['tear', { confirm: tear !== 'whole' }]}><TearButton bind:tear what="這張便條紙" {onremove} {ontorn} /></span>{/if}
 	</div>
 </Sheet>
 
@@ -117,13 +117,9 @@
 		color: var(--graphite-soft);
 		font-size: var(--step--1);
 	}
-	.actions,
 	.tear {
 		display: flex;
 		align-items: center;
 		gap: 0.4rem 1rem;
-	}
-	.tear {
-		margin-left: auto;
 	}
 </style>

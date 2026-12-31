@@ -36,7 +36,7 @@
 						<button class="pencil-button" type="button" onclick={() => (tears[p.id] = 'whole')}>不撕了</button>
 					{:else}
 						<button
-							class="pencil-button"
+							class="pencil-button confirm"
 							type="button"
 							aria-label="把{what}貼出去"
 							disabled={pending || tears[p.id] === 'torn'}
@@ -47,7 +47,7 @@
 							}}><Sketch name="pin" /> 貼出去</button
 						>
 					{/if}
-					<span class="tear">
+					<span class={['tear', { confirm: tears[p.id] === 'half' }]}>
 						<TearButton bind:tear={() => tears[p.id] ?? 'whole', (v) => (tears[p.id] = v)} {what} onremove={() => onremove(p.id)} {ontorn} />
 					</span>
 				</div>
@@ -89,14 +89,15 @@
 	.by {
 		color: var(--graphite-soft);
 	}
-	.actions,
 	.tear {
 		display: flex;
 		align-items: center;
 		gap: 0.4rem 1rem;
 	}
-	.tear {
-		margin-left: auto;
+	/* Not torn yet: turning the photo down is at the left, putting it up at the right */
+	.tear:not(.confirm) {
+		order: -1;
+		margin-left: -0.5rem;
 	}
 	.actions :global(.pencil-button svg) {
 		width: 1.25em;

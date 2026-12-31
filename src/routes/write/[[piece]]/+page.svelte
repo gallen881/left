@@ -307,10 +307,15 @@
 		{/if}
 		<p class="message" role="alert">{trouble || (!edited && form && 'message' in form ? form.message : '')}</p>
 		<div class="actions">
+			<!-- Enter in a field presses the first button of a form: that has to be the one that saves, not the one that previews -->
+			<button class="visually-hidden" tabindex="-1" aria-hidden="true" disabled={pending || developing}></button>
 			{#if tear === 'half'}
 				<button class="pencil-button" type="button" onclick={() => (tear = 'whole')}>不撕了</button>
-			{:else}
-				<button class="pencil-button" aria-busy={pending || developing} disabled={pending || developing}>{data.was ? '改好了' : '發布'}</button>
+			{/if}
+			{#if data.was}
+				<span class={['tear', { confirm: tear === 'half' }]}><TearButton bind:tear {what} cost={type === 'album' ? `${prints.length} 張相片也拿不回來` : data.alone ? '撕了就拿不回來，書也會一起收走' : undefined} onremove={remove} ontorn={away} /></span>
+			{/if}
+			{#if tear !== 'half'}
 				{#if html !== null}
 					<button class="icon named" type="button" aria-label="繼續寫" data-name="繼續寫" onclick={() => (html = null)}><Sketch name="pencil" /></button>
 				{:else if type !== 'album'}
@@ -323,9 +328,7 @@
 						<span class="coming" role="img" aria-label="相片正在傳"><img src={c.url} alt="" style:opacity={0.1 + 0.9 * c.sent} style:filter="blur({(4 - 4 * c.sent).toFixed(1)}px)" /></span>
 					{/each}
 				{/if}
-			{/if}
-			{#if data.was}
-				<span class="tear"><TearButton bind:tear {what} cost={type === 'album' ? `${prints.length} 張相片也拿不回來` : data.alone ? '撕了就拿不回來，書也會一起收走' : undefined} onremove={remove} ontorn={away} /></span>
+				<button class="pencil-button confirm" aria-busy={pending || developing} disabled={pending || developing}>{data.was ? '改好了' : '發布'}</button>
 			{/if}
 		</div>
 		{#if tear === 'half'}<Rip up />{/if}
@@ -410,7 +413,6 @@
 		display: flex;
 		align-items: center;
 		gap: 0.4rem 1rem;
-		margin-left: auto;
 	}
 	.icon:hover {
 		color: var(--graphite);
@@ -418,7 +420,7 @@
 	.over {
 		position: absolute;
 		top: 1.2rem;
-		right: 1.4rem;
+		left: 1.4rem;
 	}
 	.where {
 		margin: 1.8rem 0 0.6rem;
@@ -501,10 +503,12 @@
 		min-height: 1.8em;
 		margin: 0.5rem 0;
 	}
+	/* The pictures have room around them: the first one starts where the writing above it does */
 	.actions {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem 1.6rem;
+		margin-left: -0.5rem;
+	}
+	.actions > .pencil-button:not(.confirm) {
+		margin-left: 0.5rem;
 	}
 	@media (max-width: 640px) {
 		.desk-side {
@@ -512,6 +516,13 @@
 		}
 		.sheet {
 			padding: 2.4rem 1.35rem 1.8rem;
+		}
+		.over {
+			top: 0.6rem;
+			left: 0.85rem;
+		}
+		.sheet:has(.over) {
+			padding-top: 3.6rem;
 		}
 		.pick {
 			gap: 1rem;
@@ -530,8 +541,7 @@
 			flex: 0 0 calc((100% - 1rem) / 3);
 		}
 		.actions {
-			flex-wrap: wrap;
-			gap: 0.4rem 1.1rem;
+			gap: 0.4rem 0.8rem;
 		}
 	}
 	button:disabled {

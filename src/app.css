@@ -162,6 +162,18 @@ button {
 	color: var(--graphite);
 }
 
+/* The buttons that end something, on every sheet and page alike: what leaves or cancels is at the left edge, what confirms is
+   at the right edge. A button that confirms always says so in words; a picture may stand beside them, never instead of them */
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4rem 1.2rem;
+}
+.actions > .confirm {
+	margin-left: auto;
+}
+
 /* Somebody's own words, not the interface around them */
 .article-hand {
 	font-family: var(--article-hand);

@@ -22,15 +22,15 @@
 		{#if data.open}
 			<h1 class="visually-hidden">抽屜開著</h1>
 			<div class="actions">
-				<a class="pencil-button" href="/write">寫新的一篇</a>
 				<button class="pencil-button quiet">鎖起來</button>
+				<a class="pencil-button confirm" href="/write">寫新的一篇</a>
 			</div>
 		{:else}
 			<h1 class="visually-hidden">上鎖的抽屜</h1>
 			<label class="visually-hidden" for="password">密碼</label>
 			<div class="line">
 				<input class="pencil-field" id="password" name="password" type="password" autocomplete="current-password" aria-invalid={!!form?.message} aria-describedby={form?.message ? 'message' : undefined} />
-				<button class="key named" aria-label="打開抽屜" data-name="打開"><Sketch name="key" /></button>
+				<button class="pencil-button key"><Sketch name="key" /> 開鎖</button>
 			</div>
 			<p id="message" role="alert">{form?.message ?? ''}</p>
 		{/if}
@@ -59,7 +59,7 @@
 	.line {
 		display: flex;
 		align-items: flex-end;
-		gap: 0.5rem;
+		gap: 1.1rem;
 	}
 	input {
 		text-align: center;
@@ -67,10 +67,10 @@
 	}
 	.key {
 		flex: none;
-		padding: 0.5rem;
-		border: 0;
-		background: none;
-		cursor: pointer;
+	}
+	.key :global(svg) {
+		width: 1.35em;
+		height: 1.35em;
 	}
 	/* Room for the message is kept from the start, so the layout does not jump when it appears */
 	#message {
@@ -79,9 +79,6 @@
 		text-align: center;
 	}
 	.actions {
-		display: flex;
-		justify-content: center;
-		gap: 0.4rem 1.6rem;
 		padding-bottom: 0.8rem;
 	}
 </style>

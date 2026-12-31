@@ -20,11 +20,11 @@
 		<img {src} alt="" style:opacity={waiting ? 0 : 0.08 + 0.92 * p} style:filter={arrived ? 'none' : `blur(${(6 - 4 * p).toFixed(1)}px) saturate(${(0.15 + 0.6 * p).toFixed(2)}) contrast(${(0.6 + 0.3 * p).toFixed(2)})`} />
 		{#if waiting}<Sketch name="camera" />{/if}
 	</span>
-	{#if photo.state === 'failed' && !arrived}<span class="why" aria-hidden="true">沒拍成</span>{/if}
+	{#if waiting}<span class="why" aria-hidden="true">{photo.state === 'failed' ? '沒拍成・重拍' : '重新拍照'}</span>{/if}
 {/snippet}
 
 {#if waiting}
-	<button class={['print named', photo.state]} type="button" aria-label={label} data-name="重新拍照" onclick={onretake}>{@render film()}</button>
+	<button class={['print', photo.state]} type="button" aria-label={label} onclick={onretake}>{@render film()}</button>
 {:else}
 	<div class={['print named', { arrived }]} role="img" aria-label={label} data-name={arrived ? undefined : `約 ${photo.minutes} 分`}>{@render film()}</div>
 {/if}

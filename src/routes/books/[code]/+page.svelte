@@ -32,8 +32,10 @@
 							<!-- svelte-ignore a11y_autofocus -->
 							<input class="pencil-field" name="title" value={data.title} aria-label="書名" autocomplete="off" autofocus />
 							<p class="message" role="alert">{form?.message ?? ''}</p>
-							<button class="pencil-button">改好了</button>
-							<a class="pencil-button quiet" href={page.url.pathname}>不改了</a>
+							<div class="actions">
+								<a class="pencil-button quiet" href={page.url.pathname}>不改了</a>
+								<button class="pencil-button confirm">改好了</button>
+							</div>
 						</form>
 					{:else}
 						<h1 class="article-hand">{data.title}</h1>
@@ -140,9 +142,6 @@
 	form .pencil-field {
 		font-size: var(--step-2);
 		text-align: center;
-	}
-	form .pencil-button {
-		margin-inline: 0.6rem;
 	}
 	.message {
 		min-height: 1.8em;

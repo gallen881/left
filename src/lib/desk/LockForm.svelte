@@ -50,7 +50,7 @@
 			aria-invalid={!!message}
 			aria-describedby={message ? 'lock-message' : undefined}
 		/>
-		<button class="named" type="submit" aria-label="打開抽屜" data-name="打開" aria-disabled={pending}><Sketch name="key" /></button>
+		<button class="pencil-button" type="submit" aria-label="打開抽屜" aria-disabled={pending}><Sketch name="key" /> 打開</button>
 	</div>
 	<p id="lock-message" role="alert">{message}</p>
 </form>
@@ -63,7 +63,7 @@
 	.line {
 		display: flex;
 		align-items: flex-end;
-		gap: 0.5rem;
+		gap: 1.1rem;
 	}
 	input {
 		text-align: center;
@@ -71,12 +71,10 @@
 	}
 	button {
 		flex: none;
-		padding: 0.5rem;
-		border: 0;
-		background: none;
-		cursor: pointer;
 	}
 	button :global(svg) {
+		width: 1.35em;
+		height: 1.35em;
 		transition: rotate 220ms var(--ease-out);
 	}
 	button:hover :global(svg) {

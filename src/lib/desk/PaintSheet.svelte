@@ -77,7 +77,9 @@
 		</label>
 	</fieldset>
 
-	<button class="pencil-button quiet" type="button" onclick={onclose}>收起來</button>
+	<div class="actions">
+		<button class="pencil-button quiet" type="button" onclick={onclose}>收起來</button>
+	</div>
 </Sheet>
 
 <style>
@@ -196,9 +198,5 @@
 	.mixed {
 		stroke: rgb(45 32 20 / 0.3);
 		stroke-width: 0.8;
-	}
-	.quiet {
-		display: flex;
-		margin-left: auto;
 	}
 </style>

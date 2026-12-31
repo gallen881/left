@@ -60,8 +60,8 @@
 		<p class="byline">{c.count} 篇 {#if c.isDemo}<span class="demo-stamp">示範</span>{/if}</p>
 		<div class="contents"><Contents articles={c.articles} stamped={c.isDemo} /></div>
 		<div class="actions">
-			<a class="pencil-button" href={c.href}>打開這本書 {@render arrow()}</a>
 			<button class="pencil-button quiet" type="button" onclick={onclose}>放回桌上</button>
+			<a class="pencil-button confirm" href={c.href}>打開這本書 {@render arrow()}</a>
 		</div>
 	{:else if c.type === 'essay'}
 		<h2 id="preview-title" class="visually-hidden">隨筆：{c.excerpt}</h2>
@@ -70,8 +70,8 @@
 			<p class="byline">{c.date} {#if c.isDemo}<span class="demo-stamp">示範</span>{/if}</p>
 		</div>
 		<div class="actions">
-			<a class="pencil-button" href={c.href}>打開這張便利貼 {@render arrow()}</a>
 			<button class="pencil-button quiet" type="button" onclick={onclose}>放回桌上</button>
+			<a class="pencil-button confirm" href={c.href}>打開這張便利貼 {@render arrow()}</a>
 		</div>
 	{:else if c.type === 'album'}
 		<h2 id="preview-title">{c.title}</h2>
@@ -85,8 +85,8 @@
 			{/each}
 		</ul>
 		<div class="actions">
-			<a class="pencil-button" href={c.href}>翻開相簿 {@render arrow()}</a>
 			<button class="pencil-button quiet" type="button" onclick={onclose}>放回桌上</button>
+			<a class="pencil-button confirm" href={c.href}>翻開相簿 {@render arrow()}</a>
 		</div>
 	{:else if c.type === 'lock'}
 		<h2 id="preview-title" class="visually-hidden">上鎖的抽屜</h2>
@@ -265,12 +265,6 @@
 		height: 84px;
 		background: linear-gradient(180deg, rgb(45 32 20 / 0.2), rgb(45 32 20 / 0.05) 35%);
 		box-shadow: inset 0 3px 7px rgb(45 32 20 / 0.24);
-	}
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.4rem 1.6rem;
 	}
 	.put-away {
 		margin-top: 1.2rem;

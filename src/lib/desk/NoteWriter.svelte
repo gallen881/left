@@ -173,9 +173,9 @@
 
 		<p class="message" role="alert">{message}</p>
 		<div class="actions">
-			<button class="pencil-button" aria-busy={pending} disabled={pending || developing}><Sketch name="pin" /> 貼上去</button>
-			<span class="final">{draft.kind === 'image' && !owner ? '主人看過才會貼出去' : '貼了就不能改'}</span>
 			<button class="pencil-button quiet" type="button" onclick={onclose}>收起來</button>
+			<span class="final">{draft.kind === 'image' && !owner ? '主人看過才會貼出去' : '貼了就不能改'}</span>
+			<button class="pencil-button" aria-busy={pending} disabled={pending || developing}><Sketch name="pin" /> 貼上去</button>
 		</div>
 	</form>
 </Sheet>
@@ -402,9 +402,11 @@
 		}
 	}
 	.actions {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem 0.9rem;
+		flex-wrap: nowrap;
+		gap: 0.9rem;
+	}
+	.actions button {
+		flex: none;
 	}
 	.actions :global(svg) {
 		width: 1.25em;
@@ -414,11 +416,10 @@
 		translate: 0 3px;
 	}
 	.final {
+		margin-left: auto;
+		text-align: right;
 		color: var(--graphite-soft);
 		font-size: var(--step--1);
-	}
-	.quiet {
-		margin-left: auto;
 	}
 	button:disabled {
 		color: color-mix(in srgb, var(--graphite) 45%, transparent);

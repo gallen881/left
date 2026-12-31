@@ -88,8 +88,8 @@
 
 	<p class="message" role="alert">{message}</p>
 	<div class="actions">
-		<button class="pencil-button" aria-busy={pending}>蓋章</button>
 		<button class="pencil-button quiet" type="button" onclick={onclose}>放回抽屜</button>
+		<button class="pencil-button confirm" aria-busy={pending}>蓋章</button>
 	</div>
 </form>
 
@@ -253,11 +253,6 @@
 		min-height: 1.8em;
 		margin: 0.7rem 0 0.2rem;
 		font-size: var(--step--1);
-	}
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.4rem 1.6rem;
 	}
 
 	/* The stamp comes down on both */

@@ -40,9 +40,9 @@
 {#if tear === 'whole'}
 	<button class="icon named" type="button" aria-label="撕掉{what}" data-name="撕掉" onclick={pull}><Sketch name="tear" /></button>
 {:else}
+	<span class="gone">{cost}</span>
 	<!-- svelte-ignore a11y_autofocus -->
 	<button class="pencil-button" type="button" aria-label="把{what}整張撕掉，{cost}" aria-busy={pending} disabled={tear === 'torn'} autofocus onclick={pull}>整張撕掉</button>
-	<span class="gone">{cost}</span>
 {/if}
 
 <style>
@@ -55,5 +55,13 @@
 	.gone {
 		color: var(--graphite-soft);
 		font-size: var(--step--1);
+	}
+	/* Next to each other on a phone too: the reason takes two lines, clear of the tear in the paper */
+	@media (max-width: 640px) {
+		.gone {
+			max-width: 8em;
+			line-height: 1.5;
+			text-align: right;
+		}
 	}
 </style>
