@@ -42,7 +42,7 @@
 {:else}
 	<span class="gone">{cost}</span>
 	<!-- svelte-ignore a11y_autofocus -->
-	<button class="pencil-button" type="button" aria-label="把{what}整張撕掉，{cost}" aria-busy={pending} disabled={tear === 'torn'} autofocus onclick={pull}>整張撕掉</button>
+	<button class="pencil-button" type="button" aria-label="把{what}撕掉，{cost}" aria-busy={pending} disabled={tear === 'torn'} autofocus onclick={pull}>撕掉</button>
 {/if}
 
 <style>

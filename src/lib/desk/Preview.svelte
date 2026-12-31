@@ -71,7 +71,7 @@
 		</div>
 		<div class="actions">
 			<button class="pencil-button quiet" type="button" onclick={onclose}>放回桌上</button>
-			<a class="pencil-button confirm" href={c.href}>打開這張便利貼 {@render arrow()}</a>
+			<a class="pencil-button confirm" href={c.href}>看看這張便利貼 {@render arrow()}</a>
 		</div>
 	{:else if c.type === 'album'}
 		<h2 id="preview-title">{c.title}</h2>

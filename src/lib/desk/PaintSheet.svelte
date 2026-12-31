@@ -38,7 +38,7 @@
 	<div class="head">
 		<h2 id="paint-title">{title}</h2>
 		{#if studio.painted[surface]}
-			<button class="icon named" type="button" aria-label="{title}換回原來的樣子" data-name="原來的樣子" onclick={() => studio.restore(surface)}><Sketch name="undo" /></button>
+			<button class="icon named" type="button" aria-label="還原{title}" data-name="還原" onclick={() => studio.restore(surface)}><Sketch name="undo" /></button>
 		{/if}
 	</div>
 

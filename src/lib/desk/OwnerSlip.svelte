@@ -39,8 +39,8 @@
 		onretake: () => void;
 	} = $props();
 
-	const done = $derived(tool && { tape: '貼好了', decor: '擺好了', paint: '刷好了', light: '就用這道光' }[tool]);
-	const leave = $derived(tool && (changed ? { tape: '放回原位', decor: '放回原位', paint: '原來的樣子', light: '原來的樣子' } : { tape: '放下膠帶', decor: '蓋上盒子', paint: '放下刷子', light: '放下燈泡' })[tool]);
+	const done = $derived(tool && { tape: '貼好了', decor: '擺好了', paint: '刷好了', light: '調好了' }[tool]);
+	const leave = $derived(tool && (changed ? { tape: '放回原位', decor: '放回原位', paint: '還原', light: '還原' } : { tape: '放下膠帶', decor: '蓋上盒子', paint: '放下刷子', light: '放下燈泡' })[tool]);
 	// Decorations are fixed with tape too
 	const taped = $derived(tool === 'tape' || tool === 'decor');
 </script>
@@ -49,7 +49,7 @@
 	<div class="corner left">
 		<button class="tag-button" type="button" disabled={saving} onclick={oncancel}>
 			{#if changed}<Sketch name="undo" />{:else}<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M18 8.2 C14 7.6 9 8.4 3 8" /><path d="M7.4 3.6 L2.6 8 L7.2 12.6" /></svg>{/if}
-			{#if changed}<span class="visually-hidden">{taped ? '全部' : '全部換回'}</span>{/if}{leave}
+			{#if changed}<span class="visually-hidden">全部</span>{/if}{leave}
 		</button>
 	</div>
 {/if}
