@@ -28,7 +28,7 @@ export interface NoteDraft {
 	photo: { blob: Blob; url: string } | null;
 }
 
-export const blankNote = (name = ''): NoteDraft => ({ kind: 'text', color: PAPERS[0].color, name, text: '', caption: '', strokes: [], sticker: 'star', photo: null });
+export const blankNote = (): NoteDraft => ({ kind: 'text', color: PAPERS[0].color, name: '', text: '', caption: '', strokes: [], sticker: 'star', photo: null });
 
 /** Roughly how many cm a note takes up. The height follows the content; this is an approximation used only to find free space */
 export function roughSize(kind: NoteKind, length = 0): [number, number] {

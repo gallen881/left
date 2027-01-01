@@ -24,7 +24,7 @@
 	import type { Desk, DeskObject, PhotoStatus, ToolName } from './types';
 	import { standing, UPRIGHT } from './upright';
 	import { local } from '../local';
-	import type { SiteChange } from '../site';
+	import { UNNAMED, type SiteChange } from '../site';
 
 	let { desk: data, initialView = 'desk' }: { desk: Desk; initialView?: 'desk' | 'board' } = $props();
 
@@ -178,7 +178,7 @@
 		if (deskPhoto && !deskPhoto.complete) deskLoaded = false;
 		if (deskLoaded) deskShown();
 		if (boardPhoto && !boardPhoto.complete) boardLoaded = false;
-		draft.name = local.get('note-name') ?? '';
+		lastName = local.get('note-name') ?? '';
 	});
 
 	/** Which part of a photo that is larger than the screen to begin with */
@@ -587,6 +587,8 @@
 	const notes = $derived(desk.notes.map((n) => ({ ...n, ...movedNotes[n.id] })));
 	/** A half-written note: still there after putting it away and opening it again */
 	let draft = $state(blankNote());
+	let lastName = ''; // What this browser signed its last note with
+	let signed = ''; // The name that was put under the note for them
 	let writing = $state(false);
 	let near = $state<number | null>(null); // Which note is being looked at up close
 	let landed = $state<number | null>(null); // Just put up
@@ -620,8 +622,16 @@
 		document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
 	};
 
+	/** The owner's notes are signed with the name on the stamp's card, other notes with the last name used. A name written by hand for this note stays. */
+	function sign() {
+		if (draft.name.trim() && draft.name !== signed) return;
+		const { owner } = page.data.site;
+		draft.name = signed = desk.tools && owner !== UNNAMED.owner ? owner : lastName;
+	}
+
 	function write() {
 		near = null;
+		sign();
 		writing = true;
 	}
 
@@ -631,9 +641,9 @@
 	}
 
 	async function onposted({ id, waiting }: { id: number; waiting: boolean }) {
-		local.set('note-name', draft.name);
+		if (draft.name !== signed) local.set('note-name', (lastName = draft.name));
 		if (draft.photo) URL.revokeObjectURL(draft.photo.url);
-		draft = { ...blankNote(draft.name), color: draft.color };
+		draft = { ...blankNote(), color: draft.color };
 		writing = false;
 		trouble = '';
 		if (waiting) {
