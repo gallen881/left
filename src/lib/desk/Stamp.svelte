@@ -1,8 +1,9 @@
 <script lang="ts">
-	// The owner's stamp: the site as others see it from outside. Two drawings, a browser's tab and the card a chat shows for a link, are changed right where they are drawn.
+	// The owner's stamp: what the site and its owner are called, and how others see the site from outside. A browser's tab, the card a chat shows for a link
+	// and the name card on the desk are changed right where they are drawn.
 	import { page } from '$app/state';
 	import favicon from '../assets/favicon.svg';
-	import { DESCRIPTION_MAX, TITLE_MAX, UNNAMED, type Site, type SiteChange } from '../site';
+	import { DESCRIPTION_MAX, OWNER_MAX, TITLE_MAX, UNNAMED, type Site, type SiteChange } from '../site';
 	import Sketch from '../Sketch.svelte';
 	import { cardFrom, iconFrom } from './picture';
 
@@ -10,8 +11,9 @@
 
 	const site = $derived<Site>(page.data.site);
 	/** What was never changed is empty, and shows faintly in the field instead */
-	const written = (key: 'title' | 'description') => (site[key] === UNNAMED[key] ? '' : site[key]);
+	const written = (key: 'title' | 'owner' | 'description') => (site[key] === UNNAMED[key] ? '' : site[key]);
 	let title = $state(written('title'));
+	let owner = $state(written('owner'));
 	let description = $state(written('description'));
 	/** undefined: not touched; null: back to how it came */
 	let picked = $state<{ icon?: string | null; card?: string | null }>({});
@@ -38,6 +40,7 @@
 		if (pending) return;
 		const change: SiteChange = { ...picked };
 		if (title.trim() !== written('title')) change.title = title;
+		if (owner.trim() !== written('owner')) change.owner = owner;
 		if (description.trim() !== written('description')) change.description = description;
 		if (Object.keys(change).length) {
 			pending = true;
@@ -85,6 +88,12 @@
 		<textarea class="pencil-field" bind:value={description} maxlength={DESCRIPTION_MAX} rows="3" placeholder={UNNAMED.description} aria-label="連結卡片上的介紹"></textarea>
 		<p class="host" aria-hidden="true">{page.url.host}</p>
 	</div>
+
+	<!-- A folded card standing on the desk, as at a meeting: whose desk this is -->
+	<label class="plate">
+		<span>書桌的主人：</span>
+		<input class="pencil-field" bind:value={owner} maxlength={OWNER_MAX} autocomplete="off" spellcheck="false" placeholder={UNNAMED.owner} />
+	</label>
 
 	<p class="message" role="alert">{message}</p>
 	<div class="actions">
@@ -168,6 +177,46 @@
 		margin: 0.35rem 0 0;
 	}
 
+	/* Seen from the left: the front leans back, and on the right the inside of its other half shows */
+	.plate {
+		--side: 20px;
+		position: relative;
+		display: flex;
+		align-items: baseline;
+		gap: 0.2rem; /* The colon brings its own space */
+		width: 94%;
+		margin: 1.3rem auto 0;
+		padding: 0.75rem calc(var(--side) + 1.3rem) 0.8rem 1.4rem;
+		isolation: isolate;
+		filter: drop-shadow(0 1px 1px rgb(45 32 20 / 0.16)) drop-shadow(3px 7px 6px rgb(45 32 20 / 0.2));
+		cursor: text;
+	}
+	.plate::before,
+	.plate::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+	}
+	.plate::before {
+		background: linear-gradient(180deg, #fffdf9, var(--paper) 55%, #f1ede5);
+		clip-path: polygon(9px 0, calc(100% - var(--side) - 7px) 0, calc(100% - var(--side)) 100%, 0 100%);
+	}
+	.plate::after {
+		background: linear-gradient(100deg, #b9b1a3, #d5cec1);
+		clip-path: polygon(calc(100% - var(--side) - 7.5px) 0, 100% 84%, calc(100% - var(--side) - 0.5px) 100%);
+	}
+	.plate span {
+		flex: none;
+		color: var(--graphite-soft);
+		font-size: var(--step--1);
+	}
+	.plate .pencil-field {
+		min-width: 0;
+		font-size: var(--step-1);
+		line-height: 1.5;
+	}
+
 	.icon,
 	.picture {
 		position: relative;
@@ -199,11 +248,11 @@
 		min-height: 6rem;
 		background: linear-gradient(160deg, #d8d2c2, #bfb8a6);
 	}
-	label:has(:focus-visible) {
+	label.named:has(:focus-visible) {
 		outline: 2px solid var(--graphite);
 		outline-offset: 3px;
 	}
-	label:has(:focus-visible)::after {
+	label.named:has(:focus-visible)::after {
 		opacity: 1;
 	}
 	/* What can be done with the picture, on a small piece of paper at its corner */
@@ -255,12 +304,14 @@
 		font-size: var(--step--1);
 	}
 
-	/* The stamp comes down on both */
+	/* The stamp comes down on all of them */
 	.stamped .browser,
-	.stamped .card {
+	.stamped .card,
+	.stamped .plate {
 		animation: press 380ms var(--ease-out);
 	}
-	.stamped .card {
+	.stamped .card,
+	.stamped .plate {
 		animation-delay: 40ms;
 	}
 	@keyframes press {

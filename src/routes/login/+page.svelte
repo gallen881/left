@@ -3,13 +3,14 @@
 	import Backdrop from '#lib/Backdrop.svelte';
 	import Meta from '#lib/Meta.svelte';
 	import Padlock from '#lib/Padlock.svelte';
+	import { spaced } from '#lib/site.ts';
 	import Sketch from '#lib/Sketch.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 </script>
 
-<Meta title="主人的抽屜" />
+<Meta title="{spaced(data.site.owner).trimStart()}的抽屜" />
 <svelte:head>
 	<meta name="robots" content="noindex" />
 </svelte:head>

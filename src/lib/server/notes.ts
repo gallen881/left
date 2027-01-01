@@ -6,6 +6,7 @@ import path from 'node:path';
 import { count, desc, eq, lt, max } from 'drizzle-orm';
 import { LIMIT, openSpot, PAPERS, roughSize, STICKERS, type NoteKind } from '#lib/desk/notes.ts';
 import type { WaitingPhoto } from '#lib/desk/types.ts';
+import { spaced } from '#lib/site.ts';
 import type { Admin } from './auth';
 import { DATA_DIR, db, schema } from './db';
 import { toWebp } from './images';
@@ -89,7 +90,7 @@ function spotFor(kind: NoteKind, body: string) {
 	return { x, y, stack: topOfStack() };
 }
 
-export async function postNote(form: FormData, address: string, owner: Admin | null): Promise<Refusal | { id: number; waiting: boolean }> {
+export async function postNote(form: FormData, address: string, owner: Admin | null, ownerName: string): Promise<Refusal | { id: number; waiting: boolean }> {
 	const kind = form.get('kind') as NoteKind;
 	const body = kind === 'text' ? clean(form.get('body')) : kind === 'sticker' ? '' : oneLine(form.get('body'));
 	const name = oneLine(form.get('name'));
@@ -115,7 +116,7 @@ export async function postNote(form: FormData, address: string, owner: Admin | n
 	if (length(name) > LIMIT.name) return no('名字太長了。');
 
 	const waiting = kind === 'image' && !owner;
-	if (waiting && (db.select({ n: count() }).from(notes).where(eq(notes.hidden, true)).get()?.n ?? 0) + opening >= MAX_WAITING) return no('等主人看的相片太多了，請過幾天再貼。', 429);
+	if (waiting && (db.select({ n: count() }).from(notes).where(eq(notes.hidden, true)).get()?.n ?? 0) + opening >= MAX_WAITING) return no(`等${spaced(ownerName)}看的相片太多了，請過幾天再貼。`, 429);
 	if (!owner) {
 		const from = addressKey(address);
 		// Only what is put up counts: pressing again while waiting must not make the wait longer

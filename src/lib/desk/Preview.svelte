@@ -98,7 +98,7 @@
 			<button class="pencil-button quiet" type="button" onclick={onclose}>放回抽屜</button>
 		</div>
 	{:else if c.type === 'tool'}
-		<h2 id="preview-title" class="visually-hidden">印章：網站的名字、圖示和連結的樣子</h2>
+		<h2 id="preview-title" class="visually-hidden">印章：網站和主人的名字、圖示，和連結的樣子</h2>
 		<Stamp {onstamp} {onclose} />
 	{:else if c.type === 'drawer' && plan}
 		<h2 id="preview-title">收起來的東西</h2>

@@ -1,6 +1,8 @@
 <script lang="ts">
 	// The note pad hanging on the wall with a pencil clipped to it: take a sheet and write.
 	// When a visitor's photo has been sent, it is seen sliding into the envelope here, to wait for the owner.
+	import { page } from '$app/state';
+	import { spaced } from '../site';
 	import { PAPERS } from './notes';
 
 	let { sent, onwrite }: { sent: boolean; onwrite: () => void } = $props();
@@ -20,7 +22,7 @@
 			<path d="M15 82 L75 116 L135 82 V142 H15 Z" fill="#cfa973" />
 			<path d="M15 142 L64 110 M135 142 L86 110" fill="none" stroke="#a98655" stroke-width="1.6" />
 		</svg>
-		<p class="tag-note" role="status">等主人看過</p>
+		<div class="tag"><p class="tag-note" role="status">等{spaced(page.data.site.owner)}看過</p></div>
 	</div>
 {:else}
 	<button id="note-pad" class="spot named" type="button" aria-label="寫一張便條紙" data-name="寫便條紙" onclick={onwrite}>
@@ -115,12 +117,15 @@
 	.mail {
 		pointer-events: none;
 	}
-	.mail .tag-note {
+	/* Centred above the envelope; with a long name it grows to the left, away from the edge of the screen */
+	.tag {
 		position: absolute;
-		left: 50%;
+		right: 0;
 		bottom: calc(100% + 2px);
-		translate: -50% 0;
-		white-space: nowrap;
+		display: flex;
+		justify-content: center;
+		width: max-content;
+		min-width: 100%;
 	}
 	.print {
 		animation: drop-in 1100ms 240ms var(--ease-out) both;

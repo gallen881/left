@@ -2,6 +2,8 @@
 	// Writing a note: choose a kind of paper, then write, doodle, add a photo or pick a sticker, and press the pin to put it up.
 	// The desk keeps what has not been put up yet, so it is still there after closing and opening again.
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { spaced } from '../site';
 	import Sketch from '../Sketch.svelte';
 	import BigNote from './BigNote.svelte';
 	import Doodle from './Doodle.svelte';
@@ -174,7 +176,7 @@
 		<p class="message" role="alert">{message}</p>
 		<div class="actions">
 			<button class="pencil-button quiet" type="button" onclick={onclose}>收起來</button>
-			<span class="final">{draft.kind === 'image' && !owner ? '主人看過才會貼出去' : '貼了就不能改'}</span>
+			<span class="final">{draft.kind === 'image' && !owner ? `${spaced(page.data.site.owner)}看過才會貼出去` : '貼了就不能改'}</span>
 			<button class="pencil-button" aria-busy={pending} disabled={pending || developing}><Sketch name="pin" /> 貼上去</button>
 		</div>
 	</form>
